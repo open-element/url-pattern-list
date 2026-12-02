@@ -10,15 +10,18 @@ are exactly those of an ordered linear scan.
 nodes over protocol…hash, built by `src/lib/parse-pattern.ts`) is replaced
 by:
 
-- a fixed per-character prefix tree over **canonical pathname literals only**
+- a Map keyed by **canonical pathname literals only**
   (a deliberately small ASCII alphabet: `a-zA-Z0-9/_-.%~`; the key is ASCII
   case-folded, which over-approximates — `exec()` decides real case
-  semantics), and
-- a conservative list holding every other pattern.
+  semantics),
+- a compact radix tree for simple HTTP(S) parameter paths with mandatory
+  single-segment parameters and ASCII literal segments, and
+- a conservative fallback for other dynamic patterns. Dictionary queries scan
+  all registrations. Other schemes consider all dynamic patterns.
 
-At match time both collections are merged by registration `sequence` and the
+At match time candidates are merged by registration `sequence` and the
 first complete `exec()` match wins. Pruning never involves URL components
-other than the pathname literal.
+other than the pathname.
 
 **Why:**
 
@@ -29,22 +32,34 @@ other than the pathname literal.
   `docs/upstream-issues.md`): first-match shadowing by zero-consumption
   children of the same component, and patterns on empty URL components
   (e.g. `search: ':s?'` vs a searchless URL) never being reached.
-- The fork's pruning condition (canonical pathname literal equality) is a
-  necessary condition for `exec()` to match, so no possibly-earlier match is
-  ever discarded.
+- A canonical literal must equal the folded pathname. An indexed parameter
+  must consume one nonempty segment. The tree follows both literal and
+  parameter branches when they overlap.
 
 ## Removed code
 
 - `src/lib/parse-pattern.ts` (pattern-string parser) and its test: only the
   removed tree consumed it. URLPattern grammar/parsing belongs to the
   native/polyfill constructor.
-- `src/visualizer.ts`, its test/demo and `visualizer.md`: the visualizer
-  rendered the removed tree's internals (`_treeRoot`, node classes). It can
-  be reintroduced against the new index if needed.
+- The upstream `url-pattern-list/visualizer.js` entry point used `_treeRoot`
+  to walk fixed, parameter, wildcard and regex nodes. It produced a text
+  tree, a nested data structure and statistics such as maximum depth.
+  The current package indexes whole literal pathnames in a Map.
+  Use `match()` to inspect the winning route and its captures, and
+  `candidateCount()` to estimate the maximum number of pattern checks.
+  Tools that display the old tree shape require a different data source.
 - Exported tree internals (`PrefixTreeNode` and subclasses, `_treeRoot`):
   gone with the tree. They were `@internal` but technically exported.
 
 ## API surface
+
+- The sequence constructor, `test()`, and `exec()` implement the interface
+  in [WHATWG proposal #166](https://github.com/whatwg/urlpattern/pull/166).
+  A sequence must be nonempty and each pattern object may appear once.
+  The no-argument constructor supports incremental registration.
+  `exec()` returns the complete match and original pattern object. Both
+  proposal methods use the original relative input and base URL and read
+  component dictionary members once per query.
 
 - Kept: `URLPatternList` with `addPattern(pattern, value)` and
   `match(url, baseUrl)`; `URLPatternListItem`, `URLPatternListMatch`.
@@ -54,7 +69,7 @@ other than the pathname literal.
   touching globals. All existing `URLPattern` callers are unaffected.
 - Added: `candidateCount(url, baseUrl)` — a diagnostic upper bound on how
   many patterns `match()` would exec; not part of matching semantics.
-- Unchanged input boundary: relative strings require `baseUrl`; invalid
+- The `match()` input boundary is unchanged: relative strings require `baseUrl`; invalid
   input throws `TypeError` even for an empty list; `match()` passes
   `baseUrl` through to `exec()` so `result.inputs` matches upstream.
 

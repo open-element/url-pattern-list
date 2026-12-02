@@ -3,11 +3,60 @@
  * patterns.
  *
  * This implementation is derived from the semantics OpenElement established
- * for its maintained fork: only canonical pathname literals are indexed, every
- * other pattern is matched conservatively, and candidates are merged by
- * registration order before a full `exec()` decides the match. See
- * PROVENANCE.md and DIVERGENCE.md.
+ * for its maintained fork. Pathname indexes select candidates and each
+ * pattern decides the complete match in registration order.
+ * See PROVENANCE.md and DIVERGENCE.md.
  */
+import {DynamicRadix, parameterSegments} from './internal/dynamic-radix.js';
+
+type URLComponent =
+  | 'protocol'
+  | 'username'
+  | 'password'
+  | 'hostname'
+  | 'port'
+  | 'pathname'
+  | 'search'
+  | 'hash';
+
+interface ComponentResult {
+  input: string;
+  groups: Record<string, string | undefined>;
+}
+
+// Web IDL reads dictionary members in lexicographic order at the API boundary.
+const inputMembers = [
+  'baseURL',
+  'hash',
+  'hostname',
+  'password',
+  'pathname',
+  'port',
+  'protocol',
+  'search',
+  'username',
+] as const;
+
+export type URLPatternInput =
+  | string
+  | Partial<Record<URLComponent | 'baseURL', string>>;
+
+function snapshotInput(input: Exclude<URLPatternInput, string>) {
+  const copy: Exclude<URLPatternInput, string> = {};
+  for (const member of inputMembers) {
+    const value = input?.[member];
+    if (value !== undefined) {
+      copy[member] = `${value}`;
+    }
+  }
+  return copy;
+}
+
+/** Structural result shared by native and polyfilled URLPattern instances. */
+export interface URLPatternResult
+  extends Record<URLComponent, ComponentResult> {
+  inputs: Array<URLPatternInput>;
+}
 
 /**
  * The minimal pattern interface stored by a URLPatternList.
@@ -21,7 +70,9 @@
  */
 export interface ListPattern {
   readonly pathname: string;
-  exec(input: string, baseURL?: string): URLPatternResult | null;
+  exec(input: URLPatternInput, baseURL?: string): URLPatternResult | null;
+  /** Optional boolean check with the same matching semantics as exec(). */
+  test?(input: URLPatternInput, baseURL?: string): boolean;
 }
 
 /**
@@ -29,9 +80,9 @@ export interface ListPattern {
  *
  * @internal
  */
-export interface URLPatternListItem<T> {
+export interface URLPatternListItem<T, P extends ListPattern = ListPattern> {
   readonly sequence: number;
-  readonly pattern: ListPattern;
+  readonly pattern: P;
   readonly value: T;
 }
 
@@ -46,13 +97,73 @@ export interface URLPatternListMatch<T> {
   value: T;
 }
 
-/**
- * A node in the fixed pathname prefix tree. Each node holds the patterns whose
- * canonical pathname literal ends exactly at this node.
- */
-class FixedPrefixTreeNode<T> {
-  readonly children = new Map<string, FixedPrefixTreeNode<T>>();
-  readonly patterns: Array<URLPatternListItem<T>> = [];
+/** Proposal-shaped exec result, retaining the original registered object. */
+export interface URLPatternListResult<P extends ListPattern = ListPattern>
+  extends URLPatternResult {
+  pattern: P;
+}
+
+/** A matching registration. The index is zero-based across the whole list. */
+export interface ExplainedMatch<T, P extends ListPattern = ListPattern> {
+  index: number;
+  pattern: P;
+  value: T;
+}
+
+export interface MatchExplanation<T, P extends ListPattern = ListPattern> {
+  matches: Array<ExplainedMatch<T, P>>;
+  winner: ExplainedMatch<T, P> | null;
+  reason: 'first-registered-match' | 'no-match';
+}
+
+type CheckCandidate<T, P extends ListPattern, R> = (
+  item: URLPatternListItem<T, P>,
+  input: URLPatternInput,
+  baseURL: string | undefined,
+) => R | null;
+
+function execPattern(
+  pattern: ListPattern,
+  input: URLPatternInput,
+  baseURL?: string,
+) {
+  return baseURL === undefined
+    ? pattern.exec(input)
+    : pattern.exec(input, baseURL);
+}
+
+function execResult<T, P extends ListPattern>(
+  {pattern}: URLPatternListItem<T, P>,
+  input: URLPatternInput,
+  baseURL?: string,
+): URLPatternListResult<P> | null {
+  const result = execPattern(pattern, input, baseURL);
+  return result === null ? null : {...result, pattern};
+}
+
+function matchResult<T>(
+  {pattern, value}: URLPatternListItem<T>,
+  input: URLPatternInput,
+  baseURL?: string,
+): URLPatternListMatch<T> | null {
+  const result = execPattern(pattern, input, baseURL);
+  return result === null ? null : {result, value};
+}
+
+function testPattern(
+  {pattern}: URLPatternListItem<unknown>,
+  input: URLPatternInput,
+  baseURL?: string,
+): true | null {
+  const test = pattern.test;
+  if (typeof test === 'function') {
+    const matches =
+      baseURL === undefined
+        ? test.call(pattern, input)
+        : test.call(pattern, input, baseURL);
+    return matches ? true : null;
+  }
+  return execPattern(pattern, input, baseURL) === null ? null : true;
 }
 
 /**
@@ -88,61 +199,146 @@ const literalPathnameKey = (pathname: string): string | undefined => {
  * A collection of URL patterns and associated values, with methods for adding
  * patterns and matching URLs against those patterns.
  *
- * Patterns with a canonical pathname literal are stored in a fixed prefix tree
- * keyed by that literal; all other patterns are stored in a conservative list.
- * Matching execs the candidates of both collections in registration order and
- * returns the first complete match. This maintains first-match-wins
- * semantics - the result is the same as scanning a linear list of patterns -
- * while only execing the patterns that can possibly match.
- *
- * Pruning is based solely on canonical pathname literal equality, which is a
- * necessary condition for `exec()` to match. Pruning never involves other URL
- * components, so empty URL components never disappear from matching and the
- * final `exec()` sees every pattern that could match.
+ * Canonical literal paths share a Map. For HTTP(S) URLs, a compact radix
+ * tree narrows the simple parameter routes. Other dynamic patterns remain
+ * candidates, and registrations across all indexes keep their original order.
  */
-export class URLPatternList<T> {
-  readonly #root = new FixedPrefixTreeNode<T>();
-  readonly #conservative: Array<URLPatternListItem<T>> = [];
+export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
+  readonly #fixed = new Map<string, Array<URLPatternListItem<T, P>>>();
+  readonly #fixedInOrder: Array<URLPatternListItem<T, P>> = [];
+  readonly #conservative: Array<URLPatternListItem<T, P>> = [];
+  #tree?: DynamicRadix<URLPatternListItem<T, P>>;
+  #fallback?: Array<URLPatternListItem<T, P>>;
   #sequenceCounter = 0;
+
+  constructor();
+  constructor(patterns: undefined extends T ? Iterable<P> : never);
+  constructor(patterns?: Iterable<P>) {
+    if (arguments.length === 0) {
+      return;
+    }
+    if (patterns == null) {
+      throw new TypeError('Expected a nonempty sequence of URL patterns');
+    }
+    const seen = new Set<P>();
+    for (const pattern of patterns) {
+      if (seen.has(pattern)) {
+        throw new TypeError('Duplicate URL pattern');
+      }
+      if (
+        typeof pattern?.exec !== 'function' ||
+        typeof pattern.pathname !== 'string'
+      ) {
+        throw new TypeError('Expected a URL pattern');
+      }
+      seen.add(pattern);
+      // The sequence overload requires a metadata type that includes undefined.
+      this.#addPattern(pattern, undefined as T);
+    }
+    if (seen.size === 0) {
+      throw new TypeError('Expected a nonempty sequence of URL patterns');
+    }
+  }
 
   /**
    * Add a URL pattern to the collection.
    */
-  addPattern(pattern: ListPattern, value: T): void {
-    const item: URLPatternListItem<T> = {
+  addPattern(pattern: P, value: T): void {
+    this.#addPattern(pattern, value);
+  }
+
+  #addPattern(pattern: P, value: T): void {
+    const item: URLPatternListItem<T, P> = {
       sequence: this.#sequenceCounter++,
       pattern,
       value,
     };
-    const key = literalPathnameKey(pattern.pathname);
+    const pathname = pattern.pathname;
+    const key = literalPathnameKey(pathname);
     if (key === undefined) {
       this.#conservative.push(item);
+      const segments = parameterSegments(pathname);
+      if (segments) {
+        (this.#tree ??= new DynamicRadix()).add(segments, item);
+      } else {
+        (this.#fallback ??= []).push(item);
+      }
       return;
     }
-    let node = this.#root;
-    for (const char of key) {
-      let child = node.children.get(char);
-      if (child === undefined) {
-        child = new FixedPrefixTreeNode<T>();
-        node.children.set(char, child);
-      }
-      node = child;
+    this.#fixedInOrder.push(item);
+    const bucket = this.#fixed.get(key);
+    if (bucket === undefined) {
+      this.#fixed.set(key, [item]);
+    } else {
+      bucket.push(item);
     }
-    node.patterns.push(item);
   }
 
   /**
-   * The patterns whose canonical pathname literal equals the URL's pathname.
+   * Return the first full URLPattern result with its original pattern.
+   * Forward the caller's input so the pattern owns captures and result.inputs.
    */
-  #fixedCandidates(url: URL): ReadonlyArray<URLPatternListItem<T>> {
-    let node: FixedPrefixTreeNode<T> | undefined = this.#root;
-    for (const char of url.pathname.toLowerCase()) {
-      node = node.children.get(char);
-      if (node === undefined) {
-        return [];
+  exec(
+    input: URLPatternInput = {},
+    baseURL?: string,
+  ): URLPatternListResult<P> | null {
+    return this.#query(input, baseURL, execResult);
+  }
+
+  /** Whether any registered pattern matches the supplied input. */
+  test(input: URLPatternInput = {}, baseURL?: string): boolean {
+    return this.#query(input, baseURL, testPattern) !== null;
+  }
+
+  /** Collect all full matches for diagnostics, using the same inputs and order as exec(). */
+  explain(
+    input: URLPatternInput = {},
+    baseURL?: string,
+  ): MatchExplanation<T, P> {
+    const matches: Array<ExplainedMatch<T, P>> = [];
+    this.#query(input, baseURL, ({sequence, pattern, value}, query, base) => {
+      if (execPattern(pattern, query, base) !== null) {
+        matches.push({index: sequence, pattern, value});
       }
+      // Continue past the winner to report the later matching registrations.
+      return null;
+    });
+    const winner = matches[0] ?? null;
+    return {
+      matches,
+      winner,
+      reason: winner ? 'first-registered-match' : 'no-match',
+    };
+  }
+
+  #query<R>(
+    input: URLPatternInput,
+    baseURL: string | undefined,
+    check: CheckCandidate<T, P, R>,
+  ): R | null {
+    // Dictionary inputs follow the pattern constructor's component and baseURL
+    // rules. Preserve those semantics by considering all fixed patterns.
+    if (typeof input === 'string') {
+      let url: URL | undefined;
+      try {
+        url = new URL(input, baseURL);
+      } catch {
+        // A pattern implementation may still accept this input.
+      }
+      if (url !== undefined) {
+        return this.#queryURL(url, input, baseURL, check);
+      }
+    } else {
+      // Each candidate observes the same components, even for accessor inputs.
+      input = snapshotInput(input);
     }
-    return node.patterns;
+    return this.#firstMatch(
+      this.#fixedInOrder,
+      this.#conservative,
+      input,
+      baseURL,
+      check,
+    );
   }
 
   /**
@@ -159,39 +355,50 @@ export class URLPatternList<T> {
    */
   match(url: string | URL, baseUrl?: string): URLPatternListMatch<T> | null {
     const normalized = new URL(String(url), baseUrl);
-    const fullURL = normalized.href;
-    const fixed = this.#fixedCandidates(normalized);
-    // Merge the fixed-tree candidates and the conservative candidates by
+    return this.#queryURL(normalized, normalized.href, baseUrl, matchResult);
+  }
+
+  #queryURL<R>(
+    url: URL,
+    input: URLPatternInput,
+    baseURL: string | undefined,
+    check: CheckCandidate<T, P, R>,
+  ): R | null {
+    const pathname = url.pathname.toLowerCase();
+    const fixed = this.#fixed.get(pathname) ?? [];
+    const dynamic =
+      this.#tree && (url.protocol === 'https:' || url.protocol === 'http:')
+        ? this.#tree.candidates(pathname, this.#fallback ?? [])
+        : this.#conservative;
+    return this.#firstMatch(fixed, dynamic, input, baseURL, check);
+  }
+
+  #firstMatch<R>(
+    fixed: ReadonlyArray<URLPatternListItem<T, P>>,
+    dynamic: ReadonlyArray<URLPatternListItem<T, P>>,
+    input: URLPatternInput,
+    baseUrl: string | undefined,
+    check: CheckCandidate<T, P, R>,
+  ): R | null {
+    // Merge the fixed-path candidates and the dynamic candidates by
     // original sequence, so the first complete exec match in registration
     // order wins. Both arrays are already sorted by sequence.
     let fixedIndex = 0;
-    let conservativeIndex = 0;
-    while (
-      fixedIndex < fixed.length ||
-      conservativeIndex < this.#conservative.length
-    ) {
-      let item: URLPatternListItem<T>;
+    let dynamicIndex = 0;
+    while (fixedIndex < fixed.length || dynamicIndex < dynamic.length) {
+      let item: URLPatternListItem<T, P>;
       if (fixedIndex >= fixed.length) {
-        item = this.#conservative[conservativeIndex++];
-      } else if (conservativeIndex >= this.#conservative.length) {
+        item = dynamic[dynamicIndex++];
+      } else if (dynamicIndex >= dynamic.length) {
         item = fixed[fixedIndex++];
-      } else if (
-        fixed[fixedIndex].sequence <
-        this.#conservative[conservativeIndex].sequence
-      ) {
+      } else if (fixed[fixedIndex].sequence < dynamic[dynamicIndex].sequence) {
         item = fixed[fixedIndex++];
       } else {
-        item = this.#conservative[conservativeIndex++];
+        item = dynamic[dynamicIndex++];
       }
-      // Pass baseUrl through to exec like upstream did, so the result's
-      // `inputs` reflect the caller's arguments. The normalized URL is
-      // absolute, so the base never changes whether exec matches.
-      const result =
-        baseUrl === undefined
-          ? item.pattern.exec(fullURL)
-          : item.pattern.exec(fullURL, baseUrl);
+      const result = check(item, input, baseUrl);
       if (result !== null) {
-        return {result, value: item.value};
+        return result;
       }
     }
     return null;
@@ -204,6 +411,9 @@ export class URLPatternList<T> {
    */
   candidateCount(url: string | URL, baseUrl?: string): number {
     const normalized = new URL(String(url), baseUrl);
-    return this.#fixedCandidates(normalized).length + this.#conservative.length;
+    return (
+      (this.#fixed.get(normalized.pathname.toLowerCase())?.length ?? 0) +
+      this.#conservative.length
+    );
   }
 }

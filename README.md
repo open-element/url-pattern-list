@@ -1,163 +1,121 @@
 # @openelement/url-pattern-list
 
-Efficiently match URL paths against a collection of URL patterns using a
-fixed pathname-literal index with conservative fallback.
+[中文指南](./README.zh.md)
 
-> **Fork note:** this is the OpenElement-maintained fork of
-> [justinfagnani/url-pattern-list](https://github.com/justinfagnani/url-pattern-list)
-> v0.5.0. See [PROVENANCE.md](./PROVENANCE.md) for sources and license, and
-> [DIVERGENCE.md](./DIVERGENCE.md) for what differs and why.
-
-## Overview
-
-`url-pattern-list` is a JavaScript library that provides an efficient way to
-match URLs against multiple
-[URLPattern](https://developer.mozilla.org/en-US/docs/Web/API/URLPattern)
-instances. Instead of testing every pattern linearly, `URLPatternList`
-indexes patterns whose pathname is a canonical literal in a fixed prefix
-tree, keeps all other patterns in a conservative list, and merges both by
-registration order at match time — so only patterns that can possibly match
-are exec'd.
-
-`URLPatternList` has exactly the same matching semantics as scanning a
-linear list of patterns, and is differentially tested against such a linear
-oracle for both native and polyfill URLPattern constructors. The first
-pattern (in the order patterns were added to the list) whose complete
-`exec()` matches a URL is returned as the match.
-
-Patterns are added to the list along with an additional value that is returned
-with the match. This makes it easy to associate a URLPattern with metadata or an
-object like a server route handler.
+Match a URL against an ordered collection of `URLPattern` objects. Use it when
+several routes can match the same URL and you need the first matching route,
+its captured parameters, or an application value such as a handler. The ESM
+package includes TypeScript declarations and has zero runtime dependencies.
+It works independently of the openElement framework.
 
 ## Installation
 
 ```sh
-npm i @openelement/url-pattern-list
+npm install @openelement/url-pattern-list@0.6.3
 ```
 
-## Quick Start
+In an environment with native `URLPattern`, this example runs as an ES module.
+On a runtime without that constructor, install `urlpattern-polyfill` and
+import `{URLPattern}` from `'urlpattern-polyfill/urlpattern'` in the same module.
 
-```typescript
+```js
 import {URLPatternList} from '@openelement/url-pattern-list';
 
-// Create a new pattern list
-const routes = new URLPatternList<string>();
+const routes = new URLPatternList();
+routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create-user');
+routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'show-user');
 
-// Add patterns with associated values
-routes.addPattern(new URLPattern({pathname: '/api/users/:id'}), 'user-detail');
-routes.addPattern(new URLPattern({pathname: '/api/users'}), 'user-list');
-routes.addPattern(new URLPattern({pathname: '/api/posts/:id'}), 'post-detail');
-
-// Match against a URL
-const match = routes.match('/api/users/123');
-if (match) {
-  console.log('Route:', match.value); // 'user-detail'
-  console.log('User ID:', match.result.pathname.groups.id); // '123'
-}
+const base = 'https://example.org';
+console.log(routes.match('/users/new', base)?.value); // 'create-user'
+const match = routes.match('/users/42', base);
+console.log(match?.value, match?.result.pathname.groups.id); // 'show-user', '42'
+console.log(routes.match('/posts', base)); // null
 ```
 
-## Performance
+Both patterns match `/users/new`. Register the literal first to make that URL
+open the create-user route. Registering the parameter first would select
+`show-user` with `id` equal to `'new'`.
 
-Lookup cost is driven by the number of candidate patterns exec'd, not the
-number of patterns registered: static-heavy workloads exec a handful of
-candidates at any scale, while workloads dominated by non-literal patterns
-(regex, groups, wildcards) degrade gracefully to linear scan. Benchmarks
-cover construction, hit, miss and memory against a linear oracle and
-upstream v0.5.0; see [BENCHMARKS.md](./BENCHMARKS.md) for numbers and
-methodology.
+## Proposal API
 
-To run the benchmark on your machine:
+Version 0.6.3 adds the sequence constructor, `test()` and `exec()`
+from the [WHATWG URLPatternList proposal](https://github.com/whatwg/urlpattern/pull/166).
 
-```sh
-npm i --prefix .tmp-upstream url-pattern-list@0.5.0 # optional comparison
-npm run benchmark
-```
-
-## API Reference
-
-### URLPatternList&lt;T&gt;
-
-The main class for managing and matching URL patterns.
-
-```ts
+```js
 import {URLPatternList} from '@openelement/url-pattern-list';
+
+const profile = new URLPattern({pathname: '/users/:id'});
+const routes = new URLPatternList([profile]);
+const base = 'https://example.org';
+
+console.log(routes.test({pathname: '/users/42'})); // true
+const result = routes.exec('/users/42', base);
+console.log(result?.pattern === profile); // true
+console.log(result?.pathname.groups.id); // '42'
+console.log(result?.inputs); // ['/users/42', 'https://example.org']
 ```
 
-#### Methods
+## API reference
 
-##### `addPattern(pattern: ListPattern, value: T): void`
+| Available in | Call                            | Behavior                                                                                                                                                                                                                         |
+| ------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.2, 0.6.3 | `new URLPatternList<T>()`       | Creates an empty list. In TypeScript, `T` is the type of the value registered with each pattern.                                                                                                                                 |
+| 0.6.2, 0.6.3 | `addPattern(pattern, value)`    | Appends a pattern and its associated value. Earlier registrations take priority.                                                                                                                                                 |
+| 0.6.2, 0.6.3 | `match(url, baseURL?)`          | Returns `{result, value}` for the first match, or `null`. Accepts a string or `URL` and normalizes it before matching. A relative string needs a base URL. Invalid URLs throw `TypeError`.                                       |
+| 0.6.2, 0.6.3 | `candidateCount(url, baseURL?)` | Returns an upper bound on how many patterns `match()` may check. Matching can stop at the first success.                                                                                                                         |
+| 0.6.3        | `new URLPatternList(patterns)`  | Copies a nonempty iterable in registration order. An empty iterable or a repeated reference to the same pattern throws `TypeError`. Distinct objects with equivalent rules are allowed. These entries have `undefined` metadata. |
+| 0.6.3        | `test(input?, baseURL?)`        | Returns a boolean. Uses a pattern's `test()` when available and falls back to `exec()` for exec-only patterns.                                                                                                                   |
+| 0.6.3        | `exec(input?, baseURL?)`        | Returns the full match with the original winning `pattern` object, or `null`. Captures are available on the matched URL components.                                                                                              |
+| 0.6.3        | `explain(input?, baseURL?)`     | Lists all matching registrations and identifies the first as the winner. Accepts the same inputs as `exec()`.                                                                                                                    |
 
-Add a URL pattern to the collection with an associated value. `ListPattern`
-is any object with a `pathname` getter and the `exec()` method of the
-URLPattern interface — native `URLPattern` and `urlpattern-polyfill`
-instances both work.
+`test()` and `exec()` accept an absolute URL string, a relative string with a
+base URL, or a component dictionary such as `{hostname, pathname}`. Omitting
+the input uses an empty dictionary. A relative string and its base remain
+observable in `exec().inputs`. For a dictionary with a base, supply its
+`baseURL` member.
 
-```typescript
-const list = new URLPatternList<RouteHandler>();
-list.addPattern(new URLPattern({pathname: '/users/:id'}), handleUserDetail);
+Patterns can come from the native constructor or the polyfill. A custom
+`ListPattern` supplies a stable `pathname` and `exec()` with URLPattern
+semantics. If it also supplies `test()`, the boolean must agree with
+`exec() !== null`.
+
+## Performance and diagnostics
+
+Canonical literal paths use a Map. Version 0.6.3 also indexes simple
+parameter routes such as `/users/:id/posts` in a compact radix tree for HTTP(S)
+URL strings. Wildcards, optional segments and custom expressions stay in
+registration order alongside the selected candidates. Dictionary queries
+consider all registrations. Each pattern decides its own complete match.
+`candidateCount()` gives an upper bound that includes every dynamic rule.
+The [benchmark notes](./BENCHMARKS.md) include the workload and measurement
+method used for the historical 0.6.0 results.
+
+### Explain an overlapping match
+
+```js
+import {URLPatternList} from '@openelement/url-pattern-list';
+
+const routes = new URLPatternList();
+routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'profile');
+routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create');
+const report = routes.explain('/users/new', 'https://example.org');
+
+console.log(report.matches.map((m) => m.value)); // ['profile', 'create']
+console.log(report.winner?.index, report.reason); // 0, 'first-registered-match'
 ```
 
-##### `match(url: string | URL, baseUrl?: string): URLPatternListMatch<T> | null`
+Each entry contains its zero-based registration index, the original pattern
+object and its metadata value. Here both rules match and the parameter rule
+was registered first. Moving the literal rule first selects `create`.
+With no matches, `matches` is empty, `winner` is `null` and `reason` is
+`'no-match'`. This diagnostic continues calling candidate patterns' `exec()`
+past the first match, so later custom patterns can also run or throw.
 
-Match a URL against all patterns, returning the first match found. Relative
-string input requires `baseUrl`; invalid input throws a `TypeError`, even
-for an empty list.
+## Upstream and license
 
-```typescript
-const match = list.match('/users/123', 'https://example.com');
-if (match) {
-  // match.result contains the URLPatternResult
-  // match.value contains your associated value
-}
-```
-
-##### `candidateCount(url: string | URL, baseUrl?: string): number`
-
-Diagnostic upper bound on how many patterns `match()` would exec for the
-given input. Not part of the matching semantics.
-
-### Types
-
-#### URLPatternListMatch&lt;T&gt;
-
-```typescript
-interface URLPatternListMatch<T> {
-  result: URLPatternResult; // Standard URLPattern match result
-  value: T; // Your associated value
-}
-```
-
-## Browser Support
-
-This library works with any
-[URLPattern](https://developer.mozilla.org/en-US/docs/Web/API/URLPattern)
-implementation you supply — native:
-
-- Chrome 95+
-- Firefox 142+ (Preview support)
-- Safari 26.0+ (Preview support)
-
-— or the [URLPattern
-polyfill](https://github.com/kenchris/urlpattern-polyfill) (patterns built
-from either constructor can be mixed in one list).
-
-## Visualizer
-
-The upstream visualizer was removed in 0.6.0 because it rendered the
-internals of the removed per-component prefix tree. See
-[DIVERGENCE.md](./DIVERGENCE.md).
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## License
-
-MIT License. See [LICENSE](LICENSE) file for details.
-
-## Related
-
-- [URLPattern on
-  MDN](https://developer.mozilla.org/en-US/docs/Web/API/URLPattern)
-- [URLPattern Specification](https://urlpattern.spec.whatwg.org/)
-- [URLPattern Polyfill](https://github.com/kenchris/urlpattern-polyfill)
+openElement maintains this package as an independent fork of
+`url-pattern-list@0.5.0`. Upstream's visualizer displayed the internal
+prefix tree. Consumers migrating code that inspects that tree can consult
+the [migration notes](./DIVERGENCE.md). Release history, attribution and
+license terms are in the [changelog](./CHANGELOG.md),
+[provenance record](./PROVENANCE.md) and [MIT license](./LICENSE).

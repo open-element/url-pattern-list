@@ -1,0 +1,31 @@
+name: Test package
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - name: Verify packed entry point
+        run: |
+          archive=$(npm pack --silent | tail -n 1)
+          mkdir -p "$RUNNER_TEMP/consumer/node_modules/@openelement/url-pattern-list"
+          tar -xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP/consumer/node_modules/@openelement/url-pattern-list"
+          cd "$RUNNER_TEMP/consumer"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {URLPatternList} from '@openelement/url-pattern-list';
+          const route = new URLPattern({pathname: '/users/:id'});
+          assert.equal(new URLPatternList([route]).exec('https://example.org/users/42')?.pathname.groups.id, '42');
+          JS

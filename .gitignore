@@ -3,6 +3,7 @@
 /.tsbuildinfo
 /.tmp-upstream
 
+/internal
 /benchmark
 /test
 

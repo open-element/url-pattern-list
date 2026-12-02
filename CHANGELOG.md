@@ -1,6 +1,28 @@
 # Changelog
 
-## 0.6.0 (unreleased)
+## 0.6.3 (2026-12-03)
+
+- Index simple HTTP(S) parameter routes in a compact radix tree alongside the static pathname Map.
+- Inspect overlapping routes with `explain()`, which reports matching registrations and the winning rule.
+- Construct an ordered list from a nonempty sequence of patterns.
+- Use `test()` for boolean queries and `exec()` for the full result and original
+  winning pattern. The metadata API remains available on the same class.
+- Add a Chinese guide and include consumer documentation in the npm tarball.
+
+## 0.6.2 (2026-12-02)
+
+- Index canonical pathnames by full key in a Map to reduce the memory used by
+  static route tables while preserving registration order.
+
+## 0.6.1 (2026-12-02)
+
+- Build the JavaScript entry point and TypeScript declarations before packing.
+- Restore missing compiled tests and fail test discovery on an empty suite.
+- Provide self-contained result types for browser TypeScript consumers.
+- Compare native and polyfill results independently of property order.
+- Supply the required base URL in the quick-start example.
+
+## 0.6.0
 
 First OpenElement fork release, based on upstream
 [justinfagnani/url-pattern-list](https://github.com/justinfagnani/url-pattern-list)

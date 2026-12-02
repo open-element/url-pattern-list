@@ -1,7 +1,7 @@
 {
   "name": "@openelement/url-pattern-list",
-  "version": "0.6.0",
-  "description": "Efficiently match URLs against a collection of URL patterns",
+  "version": "0.6.3",
+  "description": "Match URLs against ordered URLPattern objects and retrieve captures or route metadata",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -9,8 +9,9 @@
     "test": "wireit",
     "benchmark": "wireit",
     "format": "npm run format:fix",
-    "format:check": "prettier \"**/*.{cjs,html,js,json,md,ts}\" --check",
-    "format:fix": "prettier \"**/*.{cjs,html,js,json,md,ts}\" --write"
+    "format:check": "prettier \"**/*.{cjs,mjs,html,js,json,md,ts}\" --check",
+    "format:fix": "prettier \"**/*.{cjs,mjs,html,js,json,md,ts}\" --write",
+    "prepack": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -37,9 +38,17 @@
   },
   "files": [
     "index.js",
+    "internal/dynamic-radix.js",
+    "internal/dynamic-radix.js.map",
     "index.d.ts",
     "index.js.map",
-    "index.d.ts.map"
+    "index.d.ts.map",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "PROVENANCE.md",
+    "DIVERGENCE.md",
+    "BENCHMARKS.md",
+    "docs/upstream-issues.md"
   ],
   "exports": {
     ".": {
@@ -54,18 +63,19 @@
         "tsconfig.json",
         "src/**/*.ts"
       ],
-      "outputs": [
-        "index.{js,d.ts,js.map,d.ts.map}"
-      ],
-      "clean": "if-file-deleted"
+      "output": [
+        "index.{js,d.ts,js.map,d.ts.map}",
+        "internal/**",
+        "test/**",
+        "benchmark/**",
+        ".tsbuildinfo"
+      ]
     },
     "test": {
-      "command": "node --enable-source-maps --test --test-reporter=spec \"test/**/*_test.js\"",
+      "command": "node scripts/test.mjs",
       "dependencies": [
         "build"
-      ],
-      "files": [],
-      "output": []
+      ]
     },
     "benchmark": {
       "command": "node --expose-gc --enable-source-maps benchmark/benchmark.js",

@@ -27,7 +27,7 @@
 import {fileURLToPath} from 'node:url';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import {URLPatternList} from '../index.js';
+import {URLPatternList, type URLPatternListMatch} from '../index.js';
 import {NaiveURLPatternList} from '../test/naive-url-pattern-list.js';
 
 const gc = (globalThis as {gc?: () => void}).gc;
@@ -37,10 +37,7 @@ if (gc === undefined) {
 
 interface AnyList {
   addPattern(pattern: URLPattern, value: number): void;
-  match(
-    url: string,
-    baseUrl?: string,
-  ): {result: URLPatternResult; value: number} | null;
+  match(url: string, baseUrl?: string): URLPatternListMatch<number> | null;
   candidateCount?: (url: string, baseUrl?: string) => number;
 }
 
@@ -71,7 +68,7 @@ try {
 }
 
 const implementations: Array<{name: string; create: () => AnyList}> = [
-  {name: 'fork-0.6.0', create: () => new URLPatternList<number>()},
+  {name: 'fork-0.6.2', create: () => new URLPatternList<number>()},
   {name: 'linear-oracle', create: () => new NaiveURLPatternList<number>()},
 ];
 if (UpstreamURLPatternList !== undefined) {

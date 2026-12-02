@@ -4,8 +4,9 @@ import {
   URLPatternList,
   type ListPattern,
   type URLPatternListMatch,
+  type URLPatternInput,
 } from '../index.js';
-import {URLPattern as URLPatternPolyfill} from 'urlpattern-polyfill';
+import {URLPattern as URLPatternPolyfill} from 'urlpattern-polyfill/urlpattern';
 
 /**
  * Differential tests: URLPatternList must return the same complete match
@@ -55,8 +56,317 @@ const oracle = <T>(
   return null;
 };
 
+test('sequence inference preserves the concrete winner type for metadata lookup', () => {
+  const route = new URLPatternPolyfill({pathname: '/about'});
+  const labels = new Map([[route, 'About']]);
+  const result = new URLPatternList([route]).exec({pathname: '/about'});
+  assert.ok(result);
+  assert.strictEqual(labels.get(result.pattern), 'About');
+
+  // @ts-expect-error Sequence entries have undefined metadata.
+  new URLPatternList<string>([route]);
+});
+
+test('test uses the boolean hook and exec-only fallback in registration order', () => {
+  const args: Array<[URLPatternInput, string?]> = [];
+  const calls: string[] = [];
+  const first = {
+    pathname: '*',
+    test(...input: [URLPatternInput, string?]) {
+      assert.strictEqual(this, first);
+      args.push(input);
+      calls.push('test');
+      return false;
+    },
+    exec() {
+      throw new Error('unexpected exec');
+    },
+  };
+  const route = new URLPatternPolyfill({pathname: '/x'});
+  const fallback = {
+    pathname: route.pathname,
+    exec(...input: [URLPatternInput, string?]) {
+      assert.strictEqual(this, fallback);
+      args.push(input);
+      calls.push('exec');
+      return route.exec(...input);
+    },
+  };
+  const last = {
+    pathname: '*',
+    test() {
+      throw new Error('unexpected candidate');
+    },
+    exec() {
+      return null;
+    },
+  };
+  const list = new URLPatternList([first, fallback, last]);
+  for (const input of [
+    ['https://example.org/x'],
+    ['/x', 'https://example.org'],
+  ] as const) {
+    assert.strictEqual(list.test(...input), true);
+    assert.deepStrictEqual(calls.splice(0), ['test', 'exec']);
+    assert.deepStrictEqual(args.splice(0), [input, input]);
+  }
+  assert.throws(
+    () => list.test('https://example.org/missing'),
+    /unexpected candidate/,
+  );
+});
+
 for (const [name, Pattern] of constructors) {
   suite(`URLPatternList ${name}`, () => {
+    test('prunes unrelated parameter paths and preserves overlapping registrations', () => {
+      const definitions = [
+        '/api/:owner/:action',
+        '/api/items/:id',
+        '/api/items/:id?',
+        '/api/invoices/:id',
+        '/api/items/:name',
+        '/:scope/items/:id',
+        '/api/items/new',
+        '/api/items/:id/edit',
+      ];
+      const patterns = definitions.map((pathname) => new Pattern({pathname}));
+      const calls: number[] = [];
+      const list = new URLPatternList<number>();
+      for (const [i, p] of patterns.entries()) {
+        list.addPattern(
+          {
+            pathname: p.pathname,
+            exec(input, baseURL) {
+              calls.push(i);
+              return p.exec(input, baseURL);
+            },
+          },
+          i,
+        );
+      }
+      for (const path of [
+        '/api/items/new',
+        '/api/items/new/edit',
+        '/api/items/',
+        '/api/invoices/%2F',
+      ]) {
+        const url = 'https://example.org' + path;
+        const expected = patterns.flatMap((p, i) => (p.exec(url) ? [i] : []));
+        calls.length = 0;
+        assert.deepStrictEqual(
+          list.explain(url).matches.map((m) => m.value),
+          expected,
+        );
+        if (path === '/api/items/new') {
+          assert.deepStrictEqual(calls, [0, 1, 2, 4, 5, 6]);
+        }
+        assert.deepStrictEqual(
+          list.match(url),
+          oracle(
+            patterns.map((p, i) => [p, i] as const),
+            url,
+          ),
+        );
+      }
+    });
+
+    test('explain reports all matching registrations and their priority', () => {
+      const literal = new Pattern({pathname: '/users/new'});
+      const dynamic = new Pattern({pathname: '/users/:id'});
+      const otherHost = new Pattern({
+        hostname: 'other.test',
+        pathname: '/users/new',
+      });
+      for (const order of [
+        [literal, dynamic],
+        [dynamic, literal],
+      ]) {
+        const list = new URLPatternList<{label: string}>();
+        const patterns = [otherHost, ...order, order[0]];
+        const values = patterns.map((_, i) => ({label: String(i)}));
+        patterns.forEach((p, i) => list.addPattern(p, values[i]));
+        for (const args of [
+          ['https://example.org/users/new'],
+          ['new', 'https://example.org/users/'],
+          [{pathname: '/users/new', hostname: 'example.org'}],
+        ] satisfies Array<[URLPatternInput, string?]>) {
+          const {matches, winner, reason} = list.explain(...args);
+          assert.deepStrictEqual(
+            matches.map((m) => m.index),
+            [1, 2, 3],
+          );
+          for (const m of matches) {
+            assert.strictEqual(m.pattern, patterns[m.index]);
+            assert.strictEqual(m.value, values[m.index]);
+          }
+          assert.strictEqual(winner, matches[0]);
+          assert.strictEqual(winner?.pattern, list.exec(...args)?.pattern);
+          assert.strictEqual(reason, 'first-registered-match');
+        }
+        assert.deepStrictEqual(list.explain({pathname: '/missing'}), {
+          matches: [],
+          winner: null,
+          reason: 'no-match',
+        });
+      }
+    });
+
+    test('explain snapshots dictionary inputs and tracks later additions', () => {
+      const list = new URLPatternList();
+      assert.deepStrictEqual(list.explain(), {
+        matches: [],
+        winner: null,
+        reason: 'no-match',
+      });
+      const route = new Pattern({pathname: '/yes'});
+      const wildcard = new Pattern({pathname: '*'});
+      list.addPattern(route, 'first');
+      const initial = list.explain({pathname: '/yes'});
+      list.addPattern(wildcard, 'later');
+      let reads = 0;
+      const report = list.explain({
+        get pathname() {
+          return ++reads === 1 ? '/yes' : '/no';
+        },
+      });
+      assert.strictEqual(reads, 1);
+      assert.deepStrictEqual(
+        report.matches.map((m) => m.pattern),
+        [route, wildcard],
+      );
+      assert.strictEqual(initial.matches.length, 1);
+      assert.strictEqual(list.explain().winner?.pattern, list.exec()?.pattern);
+      assert.throws(
+        () => list.explain({pathname: '/'}, 'https://example.org'),
+        TypeError,
+      );
+    });
+
+    test('sequence construction validates entries and preserves order and identity', () => {
+      const first = new Pattern({pathname: '/a'});
+      const equivalent = new Pattern({pathname: '/a'});
+      const patterns = [first, equivalent];
+      const list = new URLPatternList(new Set(patterns));
+      patterns.reverse();
+      assert.strictEqual(list.exec({pathname: '/a'})?.pattern, first);
+      assert.strictEqual(
+        list.match('https://example.test/a')?.value,
+        undefined,
+      );
+      assert.throws(() => new URLPatternList([]), TypeError);
+      assert.throws(() => new URLPatternList([first, first]), TypeError);
+      for (const invalid of [
+        null,
+        undefined,
+        {},
+        '/a',
+        [{}],
+        [{pathname: '/a'}],
+      ]) {
+        assert.throws(
+          () => Reflect.construct(URLPatternList, [invalid]),
+          TypeError,
+        );
+      }
+      const fallback = new Pattern({pathname: '*'});
+      list.addPattern(fallback, 'fallback');
+      assert.strictEqual(
+        list.match('https://example.test/b')?.value,
+        'fallback',
+      );
+      assert.strictEqual(list.exec({pathname: '/b'})?.pattern, fallback);
+    });
+
+    test('exec preserves raw inputs, full results and winner identity', () => {
+      const fixed = new Pattern({pathname: '/items/new'});
+      const dynamic = new Pattern({pathname: '/items/:id'});
+      const host = new Pattern({
+        pathname: '/items/new',
+        hostname: 'other.test',
+      });
+      const entries = [host, fixed, dynamic];
+      const args: Array<[URLPatternInput, string?]> = [
+        ['/items/new', 'https://one.test'],
+        ['/items/new'],
+        ['https://one.test/items/new?q=1#top'],
+        ['https://other.test/items/new'],
+        [{pathname: '/items/new'}],
+        [{pathname: 'new', baseURL: 'https://one.test/items/'}],
+        [{pathname: '/items/42', search: 'q=1'}],
+        ['/missing', 'https://one.test'],
+        ['http://['],
+      ];
+      for (const order of [entries, [...entries].reverse()]) {
+        const list = new URLPatternList(order);
+        for (const input of args) {
+          const winner = order.find(
+            (pattern) => pattern.exec(...input) !== null,
+          );
+          const actual = list.exec(...input);
+          assert.strictEqual(list.test(...input), winner !== undefined);
+          if (winner === undefined) {
+            assert.strictEqual(actual, null);
+          } else {
+            assert.ok(actual);
+            const {pattern, ...result} = actual;
+            assert.strictEqual(pattern, winner);
+            assert.deepStrictEqual(
+              structuredClone(result),
+              structuredClone(winner.exec(...input)),
+            );
+          }
+        }
+      }
+    });
+
+    test('reads each input component once before testing candidates', () => {
+      const winner = new Pattern({pathname: '/yes'});
+      const list = new URLPatternList([
+        new Pattern({pathname: '/never'}),
+        winner,
+      ]);
+      for (const method of ['exec', 'test'] as const) {
+        let reads = 0;
+        const input = {
+          get pathname() {
+            return ++reads === 1 ? '/yes' : '/no';
+          },
+        };
+        if (method === 'exec') {
+          const result = list.exec(input);
+          assert.strictEqual(result?.pattern, winner);
+          assert.deepStrictEqual(
+            result?.inputs,
+            winner.exec({pathname: '/yes'})?.inputs,
+          );
+        } else {
+          assert.strictEqual(list.test(input), true);
+        }
+        assert.strictEqual(reads, 1);
+      }
+    });
+
+    test('exec handles omitted input, additions, and pattern argument errors', () => {
+      const list = new URLPatternList<number>();
+      assert.strictEqual(list.exec(), null);
+      assert.strictEqual(list.test(), false);
+      const pattern = new Pattern({pathname: '*'});
+      list.addPattern(pattern, 1);
+      const actual = list.exec();
+      assert.ok(actual);
+      assert.strictEqual(actual.pattern, pattern);
+      assert.strictEqual(list.test(), true);
+      assert.deepStrictEqual(actual.inputs, pattern.exec({})?.inputs);
+      assert.throws(
+        () => list.test({pathname: '/'}, 'https://one.test'),
+        TypeError,
+      );
+      assert.throws(
+        () => list.exec({pathname: '/'}, 'https://one.test'),
+        TypeError,
+      );
+    });
+
     test('complete results and identity against ordered oracle', () => {
       const patterns = [
         '/',
@@ -328,12 +638,10 @@ if ('URLPattern' in globalThis) {
         '/%E0%A4%A',
       ]) {
         const input = new URL(path, 'https://example.com').href;
-        // JSON comparison: the polyfill's groups objects have a plain
-        // prototype while native ones are null-prototype; the observable
-        // content is what matters here.
-        assert.strictEqual(
-          JSON.stringify(new URLPatternPolyfill({pathname}).exec(input)),
-          JSON.stringify(new URLPattern({pathname}).exec(input)),
+        // Normalize object prototypes while preserving undefined captures.
+        assert.deepStrictEqual(
+          structuredClone(new URLPatternPolyfill({pathname}).exec(input)),
+          structuredClone(new URLPattern({pathname}).exec(input)),
           `${pathname} ${input}`,
         );
       }

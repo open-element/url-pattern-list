@@ -131,3 +131,28 @@ implementations.
 {"scenario":"realistic","count":5000,"impl":"fork-0.6.0","samples":5,"lookupsPerSample":25,"warmup":5,"buildMedianMs":3.693374999998923,"hitMedianMs":0.33223167999996805,"missMedianMs":0.33478667999996103,"hitValue":4998,"missValue":null,"hitCandidates":501,"missCandidates":500,"retainedBytesMedian":3149176,"retainedBytesPerPattern":629.8352,"transientBytesPerHit":26954.8}
 {"scenario":"front-conservative","count":5000,"impl":"fork-0.6.0","samples":5,"lookupsPerSample":25,"warmup":5,"buildMedianMs":3.404499999989639,"hitMedianMs":0.006269999999785796,"missMedianMs":0.0016649999999208377,"hitValue":4999,"missValue":null,"hitCandidates":2,"missCandidates":1,"retainedBytesMedian":2452680,"retainedBytesPerPattern":490.536,"transientBytesPerHit":7049.84}
 ```
+
+## Fixed pathname Map in 0.6.2
+
+On Apple M2 with Node 24.18.0, we compared the packed 0.6.1 prefix tree and
+0.6.2 Map in openElement's RouteTable at commit
+`e6f0c116cc517eeb999b9b3e00ae99c39ccc744a`. The route scanner supplied
+the website and SaaS paths. Request-time pages, locale and trailing-slash
+aliases, and function-form API mounts were measured as separate tables.
+Every path was a fixed literal. Each cell shows 0.6.1 followed by 0.6.2.
+
+| Table           | Routes | Index build, µs | Retained index heap, KiB | RouteTable.match hit, µs |
+| --------------- | -----: | --------------: | -----------------------: | -----------------------: |
+| Website pages   |     32 |   24.14 → 10.34 |               89.3 → 4.5 |              9.12 → 9.28 |
+| Website aliases |     63 |   75.12 → 23.53 |              178.5 → 9.0 |              8.62 → 8.61 |
+| SaaS pages      |     13 |     5.78 → 2.57 |               27.0 → 1.9 |              7.95 → 7.29 |
+| SaaS aliases    |     12 |     5.50 → 2.33 |               26.8 → 1.8 |              7.44 → 6.88 |
+| SaaS API mounts |      3 |     2.58 → 0.96 |               13.4 → 0.6 |              7.25 → 7.45 |
+
+Three fresh Node processes alternated both implementations over two warm-up
+rounds and nine measured rounds. Results are medians of per-process medians.
+Each hit round cycled through all paths for 3,000 lookups. Each index-build
+round created 300 lists with prebuilt native URLPatterns. The retained heap
+estimate used 250 live lists sharing those patterns, with GC before and after.
+Index construction and memory both improved on all five tables. Full match
+timings varied by table.
