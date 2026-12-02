@@ -13,12 +13,15 @@ by:
 - a Map keyed by **canonical pathname literals only**
   (a deliberately small ASCII alphabet: `a-zA-Z0-9/_-.%~`; the key is ASCII
   case-folded, which over-approximates — `exec()` decides real case
-  semantics), and
-- a conservative list holding every other pattern.
+  semantics),
+- a compact radix tree for simple HTTP(S) parameter paths with mandatory
+  single-segment parameters and ASCII literal segments, and
+- a conservative fallback for other dynamic patterns. Dictionary queries scan
+  all registrations. Other schemes consider all dynamic patterns.
 
-At match time both collections are merged by registration `sequence` and the
+At match time candidates are merged by registration `sequence` and the
 first complete `exec()` match wins. Pruning never involves URL components
-other than the pathname literal.
+other than the pathname.
 
 **Why:**
 
@@ -29,9 +32,9 @@ other than the pathname literal.
   `docs/upstream-issues.md`): first-match shadowing by zero-consumption
   children of the same component, and patterns on empty URL components
   (e.g. `search: ':s?'` vs a searchless URL) never being reached.
-- The fork's pruning condition (canonical pathname literal equality) is a
-  necessary condition for `exec()` to match, so no possibly-earlier match is
-  ever discarded.
+- A canonical literal must equal the folded pathname. An indexed parameter
+  must consume one nonempty segment. The tree follows both literal and
+  parameter branches when they overlap.
 
 ## Removed code
 

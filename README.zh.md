@@ -4,10 +4,10 @@
 
 当一个 URL 可能命中多条规则时，用这个库按注册顺序选出第一条，并取出路径参数或业务值。它可以直接用于浏览器导航、HTTP 路由或其他使用 URL 的程序。包提供 ESM 和 TypeScript 声明，运行时依赖为零。调用方提供原生或 polyfill 的 `URLPattern` 对象。
 
-## 使用 npm 已发布的 0.6.2
+## 安装
 
 ```sh
-npm install @openelement/url-pattern-list@0.6.2
+npm install @openelement/url-pattern-list@0.6.3
 ```
 
 ```js
@@ -28,9 +28,9 @@ console.log(routes.match('/posts', base)); // null
 
 环境没有原生 `URLPattern` 时，可安装 `urlpattern-polyfill`，在示例中加入 `import {URLPattern} from 'urlpattern-polyfill/urlpattern'`。
 
-## 开发版的提案接口
+## 提案接口
 
-开发版还提供序列构造器、布尔查询 `test()` 和完整查询 `exec()`。要验证开发版，可在此分支运行 `npm ci`、`npm pack`，然后在应用里安装生成的 tarball。[WHATWG 提案](https://github.com/whatwg/urlpattern/pull/166)
+0.6.3 提供序列构造器、布尔查询 `test()` 和完整查询 `exec()`。[WHATWG 提案](https://github.com/whatwg/urlpattern/pull/166)
 
 ```js
 import {URLPatternList} from '@openelement/url-pattern-list';
@@ -46,7 +46,7 @@ console.log(hit?.pattern === profile, hit?.pathname.groups.id); // true, '42'
 
 ## 排查重叠路由
 
-开发版的 `explain()` 接受与 `exec()` 相同的输入。下面两条规则都匹配 `/users/new`，参数规则先注册，所以选中 `profile`。
+`explain()` 接受与 `exec()` 相同的输入。下面两条规则都匹配 `/users/new`，参数规则先注册，所以选中 `profile`。
 
 ```js
 import {URLPatternList} from '@openelement/url-pattern-list';
@@ -62,6 +62,6 @@ console.log(report.winner?.index, report.reason); // 0, 'first-registered-match'
 
 每条命中记录含从 0 开始的注册序号、原始 pattern 对象和业务值。没有命中时，`matches` 是空数组，`winner` 为 `null`，`reason` 为 `'no-match'`。诊断会继续执行胜者之后的候选规则，自定义 pattern 抛出的异常也会传给调用方。
 
-要知道一次查询最多会检查几条规则，可以调用 `candidateCount(url, baseURL)`。固定路径能按完整 pathname 查表，动态规则仍可能需要逐条检查，因此候选上限和实际检查次数可能不同。
+要知道一次查询最多会检查几条规则，可以调用 `candidateCount(url, baseURL)`。固定路径用 Map 按完整 pathname 查表。0.6.3 对 HTTP(S) URL 还会用紧凑前缀树筛选形如 `/users/:id/posts` 的参数路由。通配符、可选段和自定义正则继续参与匹配，字典输入会考虑全部规则。最终按注册顺序选中第一条完整命中。候选上限包含所有动态规则。
 
 上游 0.5.0 的 visualizer 能把旧前缀树打印成文本、输出结构化节点或统计树深。树节点类供旧匹配器和调试工具遍历固定片段、参数、通配符及正则分支。迁移涉及这些接口的代码时，请参考[上游差异](./DIVERGENCE.md)。来源和许可证见[来源记录](./PROVENANCE.md)和 [MIT 许可证](./LICENSE)。

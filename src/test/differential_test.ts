@@ -118,6 +118,58 @@ test('test uses the boolean hook and exec-only fallback in registration order', 
 
 for (const [name, Pattern] of constructors) {
   suite(`URLPatternList ${name}`, () => {
+    test('prunes unrelated parameter paths and preserves overlapping registrations', () => {
+      const definitions = [
+        '/api/:owner/:action',
+        '/api/items/:id',
+        '/api/items/:id?',
+        '/api/invoices/:id',
+        '/api/items/:name',
+        '/:scope/items/:id',
+        '/api/items/new',
+        '/api/items/:id/edit',
+      ];
+      const patterns = definitions.map((pathname) => new Pattern({pathname}));
+      const calls: number[] = [];
+      const list = new URLPatternList<number>();
+      for (const [i, p] of patterns.entries()) {
+        list.addPattern(
+          {
+            pathname: p.pathname,
+            exec(input, baseURL) {
+              calls.push(i);
+              return p.exec(input, baseURL);
+            },
+          },
+          i,
+        );
+      }
+      for (const path of [
+        '/api/items/new',
+        '/api/items/new/edit',
+        '/api/items/',
+        '/api/invoices/%2F',
+      ]) {
+        const url = 'https://example.org' + path;
+        const expected = patterns.flatMap((p, i) => (p.exec(url) ? [i] : []));
+        calls.length = 0;
+        assert.deepStrictEqual(
+          list.explain(url).matches.map((m) => m.value),
+          expected,
+        );
+        if (path === '/api/items/new') {
+          assert.deepStrictEqual(calls, [0, 1, 2, 4, 5, 6]);
+        }
+        assert.deepStrictEqual(
+          list.match(url),
+          oracle(
+            patterns.map((p, i) => [p, i] as const),
+            url,
+          ),
+        );
+      }
+    });
+
     test('explain reports all matching registrations and their priority', () => {
       const literal = new Pattern({pathname: '/users/new'});
       const dynamic = new Pattern({pathname: '/users/:id'});

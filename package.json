@@ -1,6 +1,6 @@
 {
   "name": "@openelement/url-pattern-list",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Match URLs against ordered URLPattern objects and retrieve captures or route metadata",
   "type": "module",
   "main": "index.js",
@@ -38,6 +38,8 @@
   },
   "files": [
     "index.js",
+    "internal/dynamic-radix.js",
+    "internal/dynamic-radix.js.map",
     "index.d.ts",
     "index.js.map",
     "index.d.ts.map",
@@ -63,6 +65,7 @@
       ],
       "output": [
         "index.{js,d.ts,js.map,d.ts.map}",
+        "internal/**",
         "test/**",
         "benchmark/**",
         ".tsbuildinfo"
