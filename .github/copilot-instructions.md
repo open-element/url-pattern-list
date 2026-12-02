@@ -4,7 +4,7 @@
 
 This library implements a `URLPattern` collection called a `URLPatternList`
 that has optimized matching against the set of patterns using a **fixed
-pathname-literal prefix tree with a conservative fallback list**, instead of
+pathname-literal Map with a conservative fallback list**, instead of
 linear scanning.
 
 This repo is the OpenElement-maintained fork of
@@ -49,8 +49,8 @@ stores, indexes and matches.
 `src/index.ts` splits patterns into two collections at `addPattern()` time:
 
 - Patterns whose `pathname` is a canonical literal — starts with `/` and uses
-  only the alphabet `a-zA-Z0-9/_-.%~` — go into a per-character fixed prefix
-  tree keyed by the ASCII-case-folded pathname. Case folding over-selects
+  only the alphabet `a-zA-Z0-9/_-.%~` — go into a Map
+  keyed by the ASCII-case-folded pathname. Case folding over-selects
   candidates (and admits `ignoreCase` patterns without reading non-standard
   options); `exec()` decides real case semantics.
 - Every other pattern (groups, regex, wildcards, escapes, empty paths,
@@ -63,7 +63,7 @@ registration order.
 
 `match()` normalizes the input once with `new URL()` (invalid input throws
 `TypeError`, even for an empty list; relative strings need `baseUrl`). It
-collects the fixed-tree candidates whose literal key equals the URL's
+collects the fixed-path candidates whose literal key equals the URL's
 case-folded pathname, merges them with the conservative list by `sequence`,
 and returns the first complete `exec()` match with its value. `baseUrl` is
 passed through to `exec()` so `result.inputs` matches upstream behavior.

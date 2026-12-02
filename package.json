@@ -1,6 +1,6 @@
 {
   "name": "@openelement/url-pattern-list",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Efficiently match URLs against a collection of URL patterns",
   "type": "module",
   "main": "index.js",

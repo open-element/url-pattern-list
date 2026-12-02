@@ -31,7 +31,7 @@ type DeepPartial<T> = T extends object
  * URLPatternList tests with dual implementation validation.
  *
  * This test suite validates both the optimized URLPatternList implementation
- * (which uses a prefix tree for efficient matching) and a naive linear
+ * (which uses a fixed-path index for efficient matching) and a naive linear
  * implementation (NaiveURLPatternList) to ensure both produce identical
  * results for all test cases.
  */
@@ -527,9 +527,7 @@ suite('URLPatternList implementations', () => {
       test('matching with shared fixed prefixes', () => {
         const list = impl.create<string>();
 
-        // Add patterns that share common prefixes - these should be organized
-        // in the prefix tree to enable efficient matching. Order matters: more
-        // specific patterns should come before general ones.
+        // Register the specific path before the parameter route that also matches it.
         list.addPattern(
           new URLPattern({pathname: '/api/users/profile'}),
           'user-profile',
@@ -650,8 +648,7 @@ suite('URLPatternList implementations', () => {
       test('maintains correct matching order with mixed fixed and dynamic patterns', () => {
         const list = impl.create<string>();
 
-        // Add patterns in a specific order to test prefix tree organization
-        // doesn't break the first-match-wins behavior
+        // Register the dynamic route first so it shadows the matching literal.
         list.addPattern(
           new URLPattern({pathname: '/items/:id'}),
           'dynamic-item',

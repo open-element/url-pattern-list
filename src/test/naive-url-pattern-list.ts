@@ -4,7 +4,7 @@
  * This is a simple, linear-search implementation of URLPatternList that serves
  * as a reference implementation for testing the optimized version. It provides
  * the same interface but uses a straightforward O(n) linear search approach
- * instead of the optimized prefix tree structure.
+ * instead of the fixed-path index.
  *
  * This implementation is used in tests to verify that the optimized
  * URLPatternList produces identical results while providing better performance.

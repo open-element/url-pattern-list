@@ -68,15 +68,6 @@ export interface URLPatternListMatch<T> {
 }
 
 /**
- * A node in the fixed pathname prefix tree. Each node holds the patterns whose
- * canonical pathname literal ends exactly at this node.
- */
-class FixedPrefixTreeNode<T> {
-  readonly children = new Map<string, FixedPrefixTreeNode<T>>();
-  readonly patterns: Array<URLPatternListItem<T>> = [];
-}
-
-/**
  * Returns the index key for a pattern pathname, or `undefined` if the pathname
  * is not a canonical literal.
  *
@@ -109,7 +100,7 @@ const literalPathnameKey = (pathname: string): string | undefined => {
  * A collection of URL patterns and associated values, with methods for adding
  * patterns and matching URLs against those patterns.
  *
- * Patterns with a canonical pathname literal are stored in a fixed prefix tree
+ * Patterns with a canonical pathname literal are stored in a Map
  * keyed by that literal; all other patterns are stored in a conservative list.
  * Matching execs the candidates of both collections in registration order and
  * returns the first complete match. This maintains first-match-wins
@@ -122,7 +113,7 @@ const literalPathnameKey = (pathname: string): string | undefined => {
  * final `exec()` sees every pattern that could match.
  */
 export class URLPatternList<T> {
-  readonly #root = new FixedPrefixTreeNode<T>();
+  readonly #fixed = new Map<string, Array<URLPatternListItem<T>>>();
   readonly #conservative: Array<URLPatternListItem<T>> = [];
   #sequenceCounter = 0;
 
@@ -140,30 +131,19 @@ export class URLPatternList<T> {
       this.#conservative.push(item);
       return;
     }
-    let node = this.#root;
-    for (const char of key) {
-      let child = node.children.get(char);
-      if (child === undefined) {
-        child = new FixedPrefixTreeNode<T>();
-        node.children.set(char, child);
-      }
-      node = child;
+    const bucket = this.#fixed.get(key);
+    if (bucket === undefined) {
+      this.#fixed.set(key, [item]);
+    } else {
+      bucket.push(item);
     }
-    node.patterns.push(item);
   }
 
   /**
    * The patterns whose canonical pathname literal equals the URL's pathname.
    */
   #fixedCandidates(url: URL): ReadonlyArray<URLPatternListItem<T>> {
-    let node: FixedPrefixTreeNode<T> | undefined = this.#root;
-    for (const char of url.pathname.toLowerCase()) {
-      node = node.children.get(char);
-      if (node === undefined) {
-        return [];
-      }
-    }
-    return node.patterns;
+    return this.#fixed.get(url.pathname.toLowerCase()) ?? [];
   }
 
   /**
@@ -182,7 +162,7 @@ export class URLPatternList<T> {
     const normalized = new URL(String(url), baseUrl);
     const fullURL = normalized.href;
     const fixed = this.#fixedCandidates(normalized);
-    // Merge the fixed-tree candidates and the conservative candidates by
+    // Merge the fixed-path candidates and the conservative candidates by
     // original sequence, so the first complete exec match in registration
     // order wins. Both arrays are already sorted by sequence.
     let fixedIndex = 0;
