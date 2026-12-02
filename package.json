@@ -1,7 +1,7 @@
 {
   "name": "@openelement/url-pattern-list",
   "version": "0.6.2",
-  "description": "Efficiently match URLs against a collection of URL patterns",
+  "description": "Match URLs against ordered URLPattern objects and retrieve captures or route metadata",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -40,7 +40,13 @@
     "index.js",
     "index.d.ts",
     "index.js.map",
-    "index.d.ts.map"
+    "index.d.ts.map",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "PROVENANCE.md",
+    "DIVERGENCE.md",
+    "BENCHMARKS.md",
+    "docs/upstream-issues.md"
   ],
   "exports": {
     ".": {

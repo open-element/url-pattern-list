@@ -1,11 +1,18 @@
 # Changelog
 
-## 0.6.2 (unreleased)
+## Unreleased
+
+- Construct an ordered list from a nonempty sequence of patterns.
+- Use `test()` for boolean queries and `exec()` for the full result and original
+  winning pattern. The metadata API remains available on the same class.
+- Add a Chinese guide and include consumer documentation in the npm tarball.
+
+## 0.6.2 (2026-12-02)
 
 - Index canonical pathnames by full key in a Map to reduce the memory used by
   static route tables while preserving registration order.
 
-## 0.6.1 (unreleased)
+## 0.6.1 (2026-12-02)
 
 - Build the JavaScript entry point and TypeScript declarations before packing.
 - Restore missing compiled tests and fail test discovery on an empty suite.

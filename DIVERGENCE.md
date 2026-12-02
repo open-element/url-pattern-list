@@ -38,9 +38,13 @@ other than the pathname literal.
 - `src/lib/parse-pattern.ts` (pattern-string parser) and its test: only the
   removed tree consumed it. URLPattern grammar/parsing belongs to the
   native/polyfill constructor.
-- `src/visualizer.ts`, its test/demo and `visualizer.md`: the visualizer
-  rendered the removed tree's internals (`_treeRoot`, node classes). It can
-  be reintroduced against the new index if needed.
+- The upstream `url-pattern-list/visualizer.js` entry point used `_treeRoot`
+  to walk fixed, parameter, wildcard and regex nodes. It produced a text
+  tree, a nested data structure and statistics such as maximum depth.
+  The current package indexes whole literal pathnames in a Map.
+  Use `match()` to inspect the winning route and its captures, and
+  `candidateCount()` to estimate the maximum number of pattern checks.
+  Tools that display the old tree shape require a different data source.
 - Exported tree internals (`PrefixTreeNode` and subclasses, `_treeRoot`):
   gone with the tree. They were `@internal` but technically exported.
 
