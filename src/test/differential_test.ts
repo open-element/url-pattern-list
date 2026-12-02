@@ -67,6 +67,55 @@ test('sequence inference preserves the concrete winner type for metadata lookup'
   new URLPatternList<string>([route]);
 });
 
+test('test uses the boolean hook and exec-only fallback in registration order', () => {
+  const args: Array<[URLPatternInput, string?]> = [];
+  const calls: string[] = [];
+  const first = {
+    pathname: '*',
+    test(...input: [URLPatternInput, string?]) {
+      assert.strictEqual(this, first);
+      args.push(input);
+      calls.push('test');
+      return false;
+    },
+    exec() {
+      throw new Error('unexpected exec');
+    },
+  };
+  const route = new URLPatternPolyfill({pathname: '/x'});
+  const fallback = {
+    pathname: route.pathname,
+    exec(...input: [URLPatternInput, string?]) {
+      assert.strictEqual(this, fallback);
+      args.push(input);
+      calls.push('exec');
+      return route.exec(...input);
+    },
+  };
+  const last = {
+    pathname: '*',
+    test() {
+      throw new Error('unexpected candidate');
+    },
+    exec() {
+      return null;
+    },
+  };
+  const list = new URLPatternList([first, fallback, last]);
+  for (const input of [
+    ['https://example.org/x'],
+    ['/x', 'https://example.org'],
+  ] as const) {
+    assert.strictEqual(list.test(...input), true);
+    assert.deepStrictEqual(calls.splice(0), ['test', 'exec']);
+    assert.deepStrictEqual(args.splice(0), [input, input]);
+  }
+  assert.throws(
+    () => list.test('https://example.org/missing'),
+    /unexpected candidate/,
+  );
+});
+
 for (const [name, Pattern] of constructors) {
   suite(`URLPatternList ${name}`, () => {
     test('sequence construction validates entries and preserves order and identity', () => {

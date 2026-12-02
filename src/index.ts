@@ -71,6 +71,8 @@ export interface URLPatternResult
 export interface ListPattern {
   readonly pathname: string;
   exec(input: URLPatternInput, baseURL?: string): URLPatternResult | null;
+  /** Optional boolean check with the same matching semantics as exec(). */
+  test?(input: URLPatternInput, baseURL?: string): boolean;
 }
 
 /**
@@ -101,15 +103,55 @@ export interface URLPatternListResult<P extends ListPattern = ListPattern>
   pattern: P;
 }
 
-const execResult = <T, P extends ListPattern>(
+type CheckCandidate<T, P extends ListPattern, R> = (
   item: URLPatternListItem<T, P>,
-  result: URLPatternResult,
-): URLPatternListResult<P> => ({...result, pattern: item.pattern});
+  input: URLPatternInput,
+  baseURL: string | undefined,
+) => R | null;
 
-const matchResult = <T>(
-  item: URLPatternListItem<T>,
-  result: URLPatternResult,
-): URLPatternListMatch<T> => ({result, value: item.value});
+function execPattern(
+  pattern: ListPattern,
+  input: URLPatternInput,
+  baseURL?: string,
+) {
+  return baseURL === undefined
+    ? pattern.exec(input)
+    : pattern.exec(input, baseURL);
+}
+
+function execResult<T, P extends ListPattern>(
+  {pattern}: URLPatternListItem<T, P>,
+  input: URLPatternInput,
+  baseURL?: string,
+): URLPatternListResult<P> | null {
+  const result = execPattern(pattern, input, baseURL);
+  return result === null ? null : {...result, pattern};
+}
+
+function matchResult<T>(
+  {pattern, value}: URLPatternListItem<T>,
+  input: URLPatternInput,
+  baseURL?: string,
+): URLPatternListMatch<T> | null {
+  const result = execPattern(pattern, input, baseURL);
+  return result === null ? null : {result, value};
+}
+
+function testPattern(
+  {pattern}: URLPatternListItem<unknown>,
+  input: URLPatternInput,
+  baseURL?: string,
+): true | null {
+  const test = pattern.test;
+  if (typeof test === 'function') {
+    const matches =
+      baseURL === undefined
+        ? test.call(pattern, input)
+        : test.call(pattern, input, baseURL);
+    return matches ? true : null;
+  }
+  return execPattern(pattern, input, baseURL) === null ? null : true;
+}
 
 /**
  * Returns the index key for a pattern pathname, or `undefined` if the pathname
@@ -238,13 +280,13 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
 
   /** Whether any registered pattern matches the supplied input. */
   test(input: URLPatternInput = {}, baseURL?: string): boolean {
-    return this.#query(input, baseURL, () => true) !== null;
+    return this.#query(input, baseURL, testPattern) !== null;
   }
 
   #query<R>(
     input: URLPatternInput,
     baseURL: string | undefined,
-    project: (item: URLPatternListItem<T, P>, result: URLPatternResult) => R,
+    check: CheckCandidate<T, P, R>,
   ): R | null {
     // Dictionary inputs follow the pattern constructor's component and baseURL
     // rules. Preserve those semantics by considering all fixed patterns.
@@ -263,7 +305,7 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       // Each candidate observes the same components, even for accessor inputs.
       input = snapshotInput(input);
     }
-    return this.#firstMatch(fixed, input, baseURL, project);
+    return this.#firstMatch(fixed, input, baseURL, check);
   }
 
   /**
@@ -292,7 +334,7 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     fixed: ReadonlyArray<URLPatternListItem<T, P>>,
     input: URLPatternInput,
     baseUrl: string | undefined,
-    project: (item: URLPatternListItem<T, P>, result: URLPatternResult) => R,
+    check: CheckCandidate<T, P, R>,
   ): R | null {
     // Merge the fixed-path candidates and the conservative candidates by
     // original sequence, so the first complete exec match in registration
@@ -316,12 +358,9 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       } else {
         item = this.#conservative[conservativeIndex++];
       }
-      const result =
-        baseUrl === undefined
-          ? item.pattern.exec(input)
-          : item.pattern.exec(input, baseUrl);
+      const result = check(item, input, baseUrl);
       if (result !== null) {
-        return project(item, result);
+        return result;
       }
     }
     return null;

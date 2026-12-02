@@ -108,6 +108,8 @@ list.addPattern(new URLPattern({pathname: '/users/:id'}), handleUserDetail);
 
 Returns whether any registered pattern matches. It accepts the same arguments
 as `exec()`, including an omitted input, which defaults to an empty dictionary.
+When a pattern provides `test()`, the list uses it for boolean queries. A custom
+pattern can supply only `exec()`, or implement both with equivalent matching rules.
 
 ##### `exec(input?: URLPatternInput, baseURL?: string): URLPatternListResult | null`
 
