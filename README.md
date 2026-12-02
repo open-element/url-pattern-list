@@ -25,9 +25,10 @@ oracle for both native and polyfill URLPattern constructors. The first
 pattern (in the order patterns were added to the list) whose complete
 `exec()` matches a URL is returned as the match.
 
-Patterns are added to the list along with an additional value that is returned
-with the match. This makes it easy to associate a URLPattern with metadata or an
-object like a server route handler.
+The sequence constructor, `test()`, and `exec()` follow the current
+[WHATWG URLPatternList proposal](https://github.com/whatwg/urlpattern/pull/166).
+Applications can also register patterns with metadata using `addPattern()`
+and retrieve that metadata with `match()`.
 
 ## Installation
 
@@ -40,20 +41,15 @@ npm i @openelement/url-pattern-list
 ```typescript
 import {URLPatternList} from '@openelement/url-pattern-list';
 
-// Create a new pattern list
-const routes = new URLPatternList<string>();
+const detail = new URLPattern({pathname: '/api/users/:id'});
+const index = new URLPattern({pathname: '/api/users'});
+const routes = new URLPatternList([detail, index]);
 
-// Add patterns with associated values
-routes.addPattern(new URLPattern({pathname: '/api/users/:id'}), 'user-detail');
-routes.addPattern(new URLPattern({pathname: '/api/users'}), 'user-list');
-routes.addPattern(new URLPattern({pathname: '/api/posts/:id'}), 'post-detail');
-
-// Match against a URL
-const match = routes.match('/api/users/123', 'https://example.com');
-if (match) {
-  console.log('Route:', match.value); // 'user-detail'
-  console.log('User ID:', match.result.pathname.groups.id); // '123'
+const result = routes.exec('/api/users/123', 'https://example.com');
+if (result?.pattern === detail) {
+  console.log(result.pathname.groups.id); // '123'
 }
+routes.test({pathname: '/api/users'}); // true
 ```
 
 ## Performance
@@ -83,6 +79,17 @@ The main class for managing and matching URL patterns.
 import {URLPatternList} from '@openelement/url-pattern-list';
 ```
 
+#### Constructor
+
+`new URLPatternList(patterns)` takes a nonempty iterable of URLPattern
+objects in registration order. An empty iterable or a repeated reference to
+the same pattern throws a `TypeError`. Distinct patterns with equivalent
+rules are allowed. The list copies the sequence during construction.
+
+The zero-argument constructor creates an empty list for incremental
+registration with `addPattern()`. Patterns supplied to the sequence
+constructor have `undefined` metadata when queried with `match()`.
+
 #### Methods
 
 ##### `addPattern(pattern: ListPattern, value: T): void`
@@ -96,6 +103,34 @@ instances both work.
 const list = new URLPatternList<RouteHandler>();
 list.addPattern(new URLPattern({pathname: '/users/:id'}), handleUserDetail);
 ```
+
+##### `test(input?: URLPatternInput, baseURL?: string): boolean`
+
+Returns whether any registered pattern matches. It accepts the same arguments
+as `exec()`, including an omitted input, which defaults to an empty dictionary.
+
+##### `exec(input?: URLPatternInput, baseURL?: string): URLPatternListResult | null`
+
+Use the [URLPatternList proposal's result shape](https://github.com/whatwg/urlpattern/pull/166)
+to get the full match and the original registered pattern object. The list
+preserves a relative string and its base URL and reads the members of a
+URLPattern component dictionary once per query. The first matching
+registration wins. Calling `exec()` uses an empty dictionary.
+
+```typescript
+const detail = new URLPattern({pathname: '/users/:id'});
+const routes = new URLPatternList([detail]);
+
+const result = routes.exec('/users/42', 'https://example.com');
+if (result) {
+  console.log(result.pattern === detail); // true
+  console.log(result.pathname.groups.id); // '42'
+  console.log(result.inputs); // ['/users/42', 'https://example.com']
+}
+```
+
+Use `match()` when the caller needs the associated metadata value and URL
+normalization described below.
 
 ##### `match(url: string | URL, baseUrl?: string): URLPatternListMatch<T> | null`
 

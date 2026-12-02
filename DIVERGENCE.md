@@ -46,6 +46,14 @@ other than the pathname literal.
 
 ## API surface
 
+- The sequence constructor, `test()`, and `exec()` implement the interface
+  in [WHATWG proposal #166](https://github.com/whatwg/urlpattern/pull/166).
+  A sequence must be nonempty and each pattern object may appear once.
+  The no-argument constructor supports incremental registration.
+  `exec()` returns the complete match and original pattern object. Both
+  proposal methods use the original relative input and base URL and read
+  component dictionary members once per query.
+
 - Kept: `URLPatternList` with `addPattern(pattern, value)` and
   `match(url, baseUrl)`; `URLPatternListItem`, `URLPatternListMatch`.
 - `addPattern()` and `URLPatternListItem.pattern` now take the structural
@@ -54,7 +62,7 @@ other than the pathname literal.
   touching globals. All existing `URLPattern` callers are unaffected.
 - Added: `candidateCount(url, baseUrl)` — a diagnostic upper bound on how
   many patterns `match()` would exec; not part of matching semantics.
-- Unchanged input boundary: relative strings require `baseUrl`; invalid
+- The `match()` input boundary is unchanged: relative strings require `baseUrl`; invalid
   input throws `TypeError` even for an empty list; `match()` passes
   `baseUrl` through to `exec()` so `result.inputs` matches upstream.
 
