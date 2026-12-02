@@ -14,8 +14,8 @@ fixed pathname-literal index with conservative fallback.
 match URLs against multiple
 [URLPattern](https://developer.mozilla.org/en-US/docs/Web/API/URLPattern)
 instances. Instead of testing every pattern linearly, `URLPatternList`
-indexes patterns whose pathname is a canonical literal in a fixed prefix
-tree, keeps all other patterns in a conservative list, and merges both by
+indexes patterns whose pathname is a canonical literal in a Map keyed by the whole
+pathname, keeps all other patterns in a conservative list, and merges both by
 registration order at match time — so only patterns that can possibly match
 are exec'd.
 

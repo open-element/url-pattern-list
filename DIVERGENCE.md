@@ -10,7 +10,7 @@ are exactly those of an ordered linear scan.
 nodes over protocol…hash, built by `src/lib/parse-pattern.ts`) is replaced
 by:
 
-- a fixed per-character prefix tree over **canonical pathname literals only**
+- a Map keyed by **canonical pathname literals only**
   (a deliberately small ASCII alphabet: `a-zA-Z0-9/_-.%~`; the key is ASCII
   case-folded, which over-approximates — `exec()` decides real case
   semantics), and

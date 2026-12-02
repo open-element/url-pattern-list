@@ -68,7 +68,7 @@ try {
 }
 
 const implementations: Array<{name: string; create: () => AnyList}> = [
-  {name: 'fork-0.6.1', create: () => new URLPatternList<number>()},
+  {name: 'fork-0.6.2', create: () => new URLPatternList<number>()},
   {name: 'linear-oracle', create: () => new NaiveURLPatternList<number>()},
 ];
 if (UpstreamURLPatternList !== undefined) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2 (unreleased)
+
+- Index canonical pathnames by full key in a Map to reduce the memory used by
+  static route tables while preserving registration order.
+
 ## 0.6.1 (unreleased)
 
 - Build the JavaScript entry point and TypeScript declarations before packing.
