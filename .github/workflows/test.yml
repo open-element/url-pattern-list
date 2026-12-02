@@ -17,15 +17,24 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm test
-      - name: Verify packed entry point
+      - name: Install and verify the npm package
         run: |
-          archive=$(npm pack --silent | tail -n 1)
-          mkdir -p "$RUNNER_TEMP/consumer/node_modules/@openelement/url-pattern-list"
-          tar -xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP/consumer/node_modules/@openelement/url-pattern-list"
+          archive=$(npm pack --silent --pack-destination "$RUNNER_TEMP" | tail -n 1)
+          mkdir -p "$RUNNER_TEMP/consumer"
           cd "$RUNNER_TEMP/consumer"
+          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/$archive"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {URLPatternList} from '@openelement/url-pattern-list';
           const route = new URLPattern({pathname: '/users/:id'});
           assert.equal(new URLPatternList([route]).exec('https://example.org/users/42')?.pathname.groups.id, '42');
           JS
+          cat > consumer.mts <<'TS'
+          import {URLPatternList, type ListPattern} from '@openelement/url-pattern-list';
+          declare const rule: ListPattern;
+          const routes = new URLPatternList<'profile'>();
+          routes.addPattern(rule, 'profile');
+          const label: 'profile' | undefined = routes.match('https://example.org/users/42')?.value;
+          const id: string | undefined = routes.exec({pathname: '/users/42'})?.pathname.groups.id;
+          TS
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --module NodeNext --target ES2022 consumer.mts

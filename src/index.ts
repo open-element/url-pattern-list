@@ -1,12 +1,3 @@
-/**
- * url-pattern-list - efficiently match URLs against a collection of URL
- * patterns.
- *
- * This implementation is derived from the semantics OpenElement established
- * for its maintained fork. Pathname indexes select candidates and each
- * pattern decides the complete match in registration order.
- * See PROVENANCE.md and DIVERGENCE.md.
- */
 import {DynamicRadix, parameterSegments} from './internal/dynamic-radix.js';
 
 type URLComponent =

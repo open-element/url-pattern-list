@@ -4,8 +4,7 @@
  * URLPatternList benchmark: construction, hit, miss and memory.
  *
  * Compares three implementations:
- * - this fork's URLPatternList (fixed pathname-literal index + conservative
- *   set, merged by sequence)
+ * - the current URLPatternList
  * - NaiveURLPatternList (ordered-linear oracle, from src/test)
  * - upstream url-pattern-list@0.5.0, installed separately into
  *   .tmp-upstream/ (npm i --prefix .tmp-upstream url-pattern-list@0.5.0) or
@@ -68,7 +67,7 @@ try {
 }
 
 const implementations: Array<{name: string; create: () => AnyList}> = [
-  {name: 'fork-0.6.2', create: () => new URLPatternList<number>()},
+  {name: 'url-pattern-list', create: () => new URLPatternList<number>()},
   {name: 'linear-oracle', create: () => new NaiveURLPatternList<number>()},
 ];
 if (UpstreamURLPatternList !== undefined) {
