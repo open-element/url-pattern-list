@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.4 (2026-12-03)
+
+- Add standalone English and Chinese guides for matching, captures and route priority.
+- Ship the TypeScript sources referenced by source maps and trim historical reports from the npm package.
+
 ## 0.6.3 (2026-12-03)
 
 - Construct a list from an ordered sequence of patterns. Use `test()` to check for a match and `exec()` to get the full result and the winning pattern.
