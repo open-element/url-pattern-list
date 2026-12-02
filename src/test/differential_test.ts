@@ -5,7 +5,7 @@ import {
   type ListPattern,
   type URLPatternListMatch,
 } from '../index.js';
-import {URLPattern as URLPatternPolyfill} from 'urlpattern-polyfill';
+import {URLPattern as URLPatternPolyfill} from 'urlpattern-polyfill/urlpattern';
 
 /**
  * Differential tests: URLPatternList must return the same complete match
@@ -328,12 +328,10 @@ if ('URLPattern' in globalThis) {
         '/%E0%A4%A',
       ]) {
         const input = new URL(path, 'https://example.com').href;
-        // JSON comparison: the polyfill's groups objects have a plain
-        // prototype while native ones are null-prototype; the observable
-        // content is what matters here.
-        assert.strictEqual(
-          JSON.stringify(new URLPatternPolyfill({pathname}).exec(input)),
-          JSON.stringify(new URLPattern({pathname}).exec(input)),
+        // Normalize object prototypes while preserving undefined captures.
+        assert.deepStrictEqual(
+          structuredClone(new URLPatternPolyfill({pathname}).exec(input)),
+          structuredClone(new URLPattern({pathname}).exec(input)),
           `${pathname} ${input}`,
         );
       }

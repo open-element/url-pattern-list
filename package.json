@@ -1,6 +1,6 @@
 {
   "name": "@openelement/url-pattern-list",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Efficiently match URLs against a collection of URL patterns",
   "type": "module",
   "main": "index.js",
@@ -9,8 +9,9 @@
     "test": "wireit",
     "benchmark": "wireit",
     "format": "npm run format:fix",
-    "format:check": "prettier \"**/*.{cjs,html,js,json,md,ts}\" --check",
-    "format:fix": "prettier \"**/*.{cjs,html,js,json,md,ts}\" --write"
+    "format:check": "prettier \"**/*.{cjs,mjs,html,js,json,md,ts}\" --check",
+    "format:fix": "prettier \"**/*.{cjs,mjs,html,js,json,md,ts}\" --write",
+    "prepack": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -54,18 +55,18 @@
         "tsconfig.json",
         "src/**/*.ts"
       ],
-      "outputs": [
-        "index.{js,d.ts,js.map,d.ts.map}"
-      ],
-      "clean": "if-file-deleted"
+      "output": [
+        "index.{js,d.ts,js.map,d.ts.map}",
+        "test/**",
+        "benchmark/**",
+        ".tsbuildinfo"
+      ]
     },
     "test": {
-      "command": "node --enable-source-maps --test --test-reporter=spec \"test/**/*_test.js\"",
+      "command": "node scripts/test.mjs",
       "dependencies": [
         "build"
-      ],
-      "files": [],
-      "output": []
+      ]
     },
     "benchmark": {
       "command": "node --expose-gc --enable-source-maps benchmark/benchmark.js",

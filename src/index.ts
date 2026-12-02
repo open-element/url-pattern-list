@@ -9,6 +9,27 @@
  * PROVENANCE.md and DIVERGENCE.md.
  */
 
+type URLComponent =
+  | 'protocol'
+  | 'username'
+  | 'password'
+  | 'hostname'
+  | 'port'
+  | 'pathname'
+  | 'search'
+  | 'hash';
+
+interface ComponentResult {
+  input: string;
+  groups: Record<string, string | undefined>;
+}
+
+/** Structural result shared by native and polyfilled URLPattern instances. */
+export interface URLPatternResult
+  extends Record<URLComponent, ComponentResult> {
+  inputs: Array<string | Partial<Record<URLComponent | 'baseURL', string>>>;
+}
+
 /**
  * The minimal pattern interface stored by a URLPatternList.
  *

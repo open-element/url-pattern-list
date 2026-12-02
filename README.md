@@ -49,7 +49,7 @@ routes.addPattern(new URLPattern({pathname: '/api/users'}), 'user-list');
 routes.addPattern(new URLPattern({pathname: '/api/posts/:id'}), 'post-detail');
 
 // Match against a URL
-const match = routes.match('/api/users/123');
+const match = routes.match('/api/users/123', 'https://example.com');
 if (match) {
   console.log('Route:', match.value); // 'user-detail'
   console.log('User ID:', match.result.pathname.groups.id); // '123'

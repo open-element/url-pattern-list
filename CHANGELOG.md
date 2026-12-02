@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.6.0 (unreleased)
+## 0.6.1 (unreleased)
+
+- Build the JavaScript entry point and TypeScript declarations before packing.
+- Restore missing compiled tests and fail test discovery on an empty suite.
+- Provide self-contained result types for browser TypeScript consumers.
+- Compare native and polyfill results independently of property order.
+- Supply the required base URL in the quick-start example.
+
+## 0.6.0
 
 First OpenElement fork release, based on upstream
 [justinfagnani/url-pattern-list](https://github.com/justinfagnani/url-pattern-list)
