@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect overlapping routes with `explain()`, which reports matching registrations and the winning rule.
+
 - Construct an ordered list from a nonempty sequence of patterns.
 - Use `test()` for boolean queries and `exec()` for the full result and original
   winning pattern. The metadata API remains available on the same class.

@@ -69,6 +69,7 @@ console.log(result?.inputs); // ['/users/42', 'https://example.org']
 | Development           | `new URLPatternList(patterns)`  | Copies a nonempty iterable in registration order. An empty iterable or a repeated reference to the same pattern throws `TypeError`. Distinct objects with equivalent rules are allowed. These entries have `undefined` metadata. |
 | Development           | `test(input?, baseURL?)`        | Returns a boolean. Uses a pattern's `test()` when available and falls back to `exec()` for exec-only patterns.                                                                                                                   |
 | Development           | `exec(input?, baseURL?)`        | Returns the full match with the original winning `pattern` object, or `null`. Captures are available on the matched URL components.                                                                                              |
+| Development           | `explain(input?, baseURL?)`     | Lists all matching registrations and identifies the first as the winner. Accepts the same inputs as `exec()`.                                                                                                                    |
 
 `test()` and `exec()` accept an absolute URL string, a relative string with a
 base URL, or a component dictionary such as `{hostname, pathname}`. Omitting
@@ -90,6 +91,27 @@ entirely of dynamic patterns can require a full scan. Use `candidateCount()`
 to inspect a route table and `match()` to identify its winner.
 The [benchmark notes](./BENCHMARKS.md) include the workload and measurement
 method used for the historical 0.6.0 results.
+
+### Explain an overlapping match (development build)
+
+```js
+import {URLPatternList} from '@openelement/url-pattern-list';
+
+const routes = new URLPatternList();
+routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'profile');
+routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create');
+const report = routes.explain('/users/new', 'https://example.org');
+
+console.log(report.matches.map((m) => m.value)); // ['profile', 'create']
+console.log(report.winner?.index, report.reason); // 0, 'first-registered-match'
+```
+
+Each entry contains its zero-based registration index, the original pattern
+object and its metadata value. Here both rules match and the parameter rule
+was registered first. Moving the literal rule first selects `create`.
+With no matches, `matches` is empty, `winner` is `null` and `reason` is
+`'no-match'`. This diagnostic continues calling candidate patterns' `exec()`
+past the first match, so later custom patterns can also run or throw.
 
 ## Upstream and license
 

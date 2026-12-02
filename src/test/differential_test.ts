@@ -118,6 +118,78 @@ test('test uses the boolean hook and exec-only fallback in registration order', 
 
 for (const [name, Pattern] of constructors) {
   suite(`URLPatternList ${name}`, () => {
+    test('explain reports all matching registrations and their priority', () => {
+      const literal = new Pattern({pathname: '/users/new'});
+      const dynamic = new Pattern({pathname: '/users/:id'});
+      const otherHost = new Pattern({
+        hostname: 'other.test',
+        pathname: '/users/new',
+      });
+      for (const order of [
+        [literal, dynamic],
+        [dynamic, literal],
+      ]) {
+        const list = new URLPatternList<{label: string}>();
+        const patterns = [otherHost, ...order, order[0]];
+        const values = patterns.map((_, i) => ({label: String(i)}));
+        patterns.forEach((p, i) => list.addPattern(p, values[i]));
+        for (const args of [
+          ['https://example.org/users/new'],
+          ['new', 'https://example.org/users/'],
+          [{pathname: '/users/new', hostname: 'example.org'}],
+        ] satisfies Array<[URLPatternInput, string?]>) {
+          const {matches, winner, reason} = list.explain(...args);
+          assert.deepStrictEqual(
+            matches.map((m) => m.index),
+            [1, 2, 3],
+          );
+          for (const m of matches) {
+            assert.strictEqual(m.pattern, patterns[m.index]);
+            assert.strictEqual(m.value, values[m.index]);
+          }
+          assert.strictEqual(winner, matches[0]);
+          assert.strictEqual(winner?.pattern, list.exec(...args)?.pattern);
+          assert.strictEqual(reason, 'first-registered-match');
+        }
+        assert.deepStrictEqual(list.explain({pathname: '/missing'}), {
+          matches: [],
+          winner: null,
+          reason: 'no-match',
+        });
+      }
+    });
+
+    test('explain snapshots dictionary inputs and tracks later additions', () => {
+      const list = new URLPatternList();
+      assert.deepStrictEqual(list.explain(), {
+        matches: [],
+        winner: null,
+        reason: 'no-match',
+      });
+      const route = new Pattern({pathname: '/yes'});
+      const wildcard = new Pattern({pathname: '*'});
+      list.addPattern(route, 'first');
+      const initial = list.explain({pathname: '/yes'});
+      list.addPattern(wildcard, 'later');
+      let reads = 0;
+      const report = list.explain({
+        get pathname() {
+          return ++reads === 1 ? '/yes' : '/no';
+        },
+      });
+      assert.strictEqual(reads, 1);
+      assert.deepStrictEqual(
+        report.matches.map((m) => m.pattern),
+        [route, wildcard],
+      );
+      assert.strictEqual(initial.matches.length, 1);
+      assert.strictEqual(list.explain().winner?.pattern, list.exec()?.pattern);
+      assert.throws(
+        () => list.explain({pathname: '/'}, 'https://example.org'),
+        TypeError,
+      );
+    });
+
     test('sequence construction validates entries and preserves order and identity', () => {
       const first = new Pattern({pathname: '/a'});
       const equivalent = new Pattern({pathname: '/a'});

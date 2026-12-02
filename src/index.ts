@@ -103,6 +103,19 @@ export interface URLPatternListResult<P extends ListPattern = ListPattern>
   pattern: P;
 }
 
+/** A matching registration. The index is zero-based across the whole list. */
+export interface ExplainedMatch<T, P extends ListPattern = ListPattern> {
+  index: number;
+  pattern: P;
+  value: T;
+}
+
+export interface MatchExplanation<T, P extends ListPattern = ListPattern> {
+  matches: Array<ExplainedMatch<T, P>>;
+  winner: ExplainedMatch<T, P> | null;
+  reason: 'first-registered-match' | 'no-match';
+}
+
 type CheckCandidate<T, P extends ListPattern, R> = (
   item: URLPatternListItem<T, P>,
   input: URLPatternInput,
@@ -281,6 +294,27 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
   /** Whether any registered pattern matches the supplied input. */
   test(input: URLPatternInput = {}, baseURL?: string): boolean {
     return this.#query(input, baseURL, testPattern) !== null;
+  }
+
+  /** Collect all full matches for diagnostics, using the same inputs and order as exec(). */
+  explain(
+    input: URLPatternInput = {},
+    baseURL?: string,
+  ): MatchExplanation<T, P> {
+    const matches: Array<ExplainedMatch<T, P>> = [];
+    this.#query(input, baseURL, ({sequence, pattern, value}, query, base) => {
+      if (execPattern(pattern, query, base) !== null) {
+        matches.push({index: sequence, pattern, value});
+      }
+      // Continue past the winner to report the later matching registrations.
+      return null;
+    });
+    const winner = matches[0] ?? null;
+    return {
+      matches,
+      winner,
+      reason: winner ? 'first-registered-match' : 'no-match',
+    };
   }
 
   #query<R>(

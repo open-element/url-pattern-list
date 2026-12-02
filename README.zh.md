@@ -46,6 +46,22 @@ console.log(hit?.pattern === profile, hit?.pathname.groups.id); // true, '42'
 
 ## 排查重叠路由
 
-先看注册顺序，再看胜者的 `value` 和捕获组。要知道一次查询最多会检查几条规则，可以调用 `candidateCount(url, baseURL)`。固定路径能按完整 pathname 查表，动态规则仍可能需要逐条检查，因此候选上限和实际检查次数可能不同。
+开发版的 `explain()` 接受与 `exec()` 相同的输入。下面两条规则都匹配 `/users/new`，参数规则先注册，所以选中 `profile`。
+
+```js
+import {URLPatternList} from '@openelement/url-pattern-list';
+
+const routes = new URLPatternList();
+routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'profile');
+routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create');
+const report = routes.explain('/users/new', 'https://example.org');
+
+console.log(report.matches.map((m) => m.value)); // ['profile', 'create']
+console.log(report.winner?.index, report.reason); // 0, 'first-registered-match'
+```
+
+每条命中记录含从 0 开始的注册序号、原始 pattern 对象和业务值。没有命中时，`matches` 是空数组，`winner` 为 `null`，`reason` 为 `'no-match'`。诊断会继续执行胜者之后的候选规则，自定义 pattern 抛出的异常也会传给调用方。
+
+要知道一次查询最多会检查几条规则，可以调用 `candidateCount(url, baseURL)`。固定路径能按完整 pathname 查表，动态规则仍可能需要逐条检查，因此候选上限和实际检查次数可能不同。
 
 上游 0.5.0 的 visualizer 能把旧前缀树打印成文本、输出结构化节点或统计树深。树节点类供旧匹配器和调试工具遍历固定片段、参数、通配符及正则分支。迁移涉及这些接口的代码时，请参考[上游差异](./DIVERGENCE.md)。来源和许可证见[来源记录](./PROVENANCE.md)和 [MIT 许可证](./LICENSE)。
