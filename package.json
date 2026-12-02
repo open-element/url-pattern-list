@@ -1,7 +1,7 @@
 {
   "name": "@openelement/url-pattern-list",
   "version": "0.6.3",
-  "description": "Match URLs against ordered URLPattern objects and retrieve captures or route metadata",
+  "description": "Match URLs against ordered URLPattern objects and retrieve the first match, its captures and its associated value",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -18,9 +18,10 @@
     "url": "git+https://github.com/open-element/url-pattern-list.git"
   },
   "keywords": [
-    "url",
     "urlpattern",
-    "url-pattern"
+    "url-pattern",
+    "url-matching",
+    "routing"
   ],
   "author": "Justin Fagnani <justin@fagnani.com>",
   "license": "MIT",
@@ -45,10 +46,8 @@
     "index.d.ts.map",
     "README.zh.md",
     "CHANGELOG.md",
-    "PROVENANCE.md",
-    "DIVERGENCE.md",
-    "BENCHMARKS.md",
-    "docs/upstream-issues.md"
+    "src/index.ts",
+    "src/internal/dynamic-radix.ts"
   ],
   "exports": {
     ".": {

@@ -572,9 +572,6 @@ for (const [name, Pattern] of constructors) {
       }
     });
 
-    // Regression tests for two bugs found in upstream v0.5.0 (see
-    // docs/upstream-issues.md). The fork's semantics are oracle-correct here
-    // by construction; these tests pin that down.
     test('regression: first match wins over deeper zero-consumption pattern', () => {
       const entries = [
         [new Pattern({pathname: '/foo'}), 'first'],

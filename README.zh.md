@@ -2,13 +2,15 @@
 
 [English](./README.md)
 
-当一个 URL 可能命中多条规则时，用这个库按注册顺序选出第一条，并取出路径参数或业务值。它可以直接用于浏览器导航、HTTP 路由或其他使用 URL 的程序。包提供 ESM 和 TypeScript 声明，运行时依赖为零。调用方提供原生或 polyfill 的 `URLPattern` 对象。
+用一组 `URLPattern` 匹配 URL，按注册顺序取第一个完整命中。你可以读取捕获的路径参数，也可以给每条规则关联路由名、请求处理函数等业务值。
 
-## 安装
+## 快速开始
 
 ```sh
-npm install @openelement/url-pattern-list@0.6.3
+npm install @openelement/url-pattern-list
 ```
+
+包使用 ESM，附带 TypeScript 类型声明，运行时依赖为零。示例使用原生 `URLPattern`。如果运行环境缺少这个构造器，可以安装 `urlpattern-polyfill`，从 `urlpattern-polyfill/urlpattern` 导入 `URLPattern`。
 
 ```js
 import {URLPatternList} from '@openelement/url-pattern-list';
@@ -18,50 +20,52 @@ routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create-user');
 routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'show-user');
 
 const base = 'https://example.org';
-console.log(routes.match('/users/new', base)?.value); // 'create-user'
-const match = routes.match('/users/42', base);
-console.log(match?.result.pathname.groups.id); // '42'
+const hit = routes.match('/users/42', base);
+console.log(hit?.value, hit?.result.pathname.groups.id); // show-user 42
+console.log(routes.match('/users/new', base)?.value); // create-user
 console.log(routes.match('/posts', base)); // null
 ```
 
-`/users/new` 同时符合两条规则。如果把 `/users/:id` 放在第一条，它就会以 `id = 'new'` 胜出。路由优先级由注册顺序决定。`match()` 接受字符串或 `URL` 对象，传相对路径时需要给出基准 URL。返回的 `value` 可以是路由名、处理函数或其他业务对象。
+两条规则都能匹配 `/users/new`。这里选中 `create-user`，因为它先注册。交换注册顺序就会选中 `show-user`，此时 `id` 是 `'new'`。要看清一次匹配的优先级，可以对上面的路由表调用 `explain()`。
 
-环境没有原生 `URLPattern` 时，可安装 `urlpattern-polyfill`，在示例中加入 `import {URLPattern} from 'urlpattern-polyfill/urlpattern'`。
+```js
+const report = routes.explain('/users/new', base);
+console.log(report.matches.map((entry) => entry.value)); // ['create-user', 'show-user']
+console.log(report.winner.index, report.reason); // 0 'first-registered-match'
+```
 
-## 提案接口
-
-0.6.3 提供序列构造器、布尔查询 `test()` 和完整查询 `exec()`。[WHATWG 提案](https://github.com/whatwg/urlpattern/pull/166)
+只需要命中的规则和捕获值时，可以直接把规则传给构造器。
 
 ```js
 import {URLPatternList} from '@openelement/url-pattern-list';
 
-const profile = new URLPattern({pathname: '/users/:id'});
-const routes = new URLPatternList([profile]);
-console.log(routes.test({pathname: '/users/42'})); // true
-const hit = routes.exec('/users/42', 'https://example.org');
-console.log(hit?.pattern === profile, hit?.pathname.groups.id); // true, '42'
+const user = new URLPattern({pathname: '/users/:id'});
+const list = new URLPatternList([user]);
+const result = list.exec({pathname: '/users/42'});
+console.log(result?.pattern === user, result?.pathname.groups.id); // true 42
 ```
 
-只需要判断能否匹配时用 `test()`。需要知道哪条 pattern 胜出、读取捕获组或原始输入时用 `exec()`。需要取回注册时关联的业务值时用 `match()`。完整签名、构造器校验和字典输入见 [API 参考](./README.md#api-reference)。
+## API
 
-## 排查重叠路由
+| 调用                            | 结果                                                                                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new URLPatternList()`          | 创建空表。TypeScript 中可用 `new URLPatternList<T>()` 指定业务值类型。                                                                                                |
+| `new URLPatternList(patterns)`  | 按迭代顺序注册一组规则。传入空序列或重复传入同一个规则对象会抛出 `TypeError`。业务值默认为 `undefined`。                                                              |
+| `addPattern(pattern, value)`    | 追加一条规则，关联任意 JavaScript 值。                                                                                                                                |
+| `test(input?, baseURL?)`        | 返回布尔值，表示是否有规则命中。                                                                                                                                      |
+| `exec(input?, baseURL?)`        | 返回完整的 `URLPattern` 匹配结果，另附命中的原始 `pattern` 对象。无匹配时返回 `null`。                                                                                |
+| `match(url, baseURL?)`          | 返回第一条命中的 `{result, value}`，无匹配时返回 `null`。接受 URL 字符串或 `URL` 对象，URL 无效时抛出 `TypeError`。                                                   |
+| `explain(input?, baseURL?)`     | 返回 `{matches, winner, reason}`。每条命中含从零开始的注册序号 `index`、`pattern` 和 `value`。无匹配时 `matches` 为空，`winner` 为 `null`，`reason` 为 `'no-match'`。 |
+| `candidateCount(url, baseURL?)` | 返回 `match()` 可能检查的规则数量上限，其中包含全部动态规则。                                                                                                         |
 
-`explain()` 接受与 `exec()` 相同的输入。下面两条规则都匹配 `/users/new`，参数规则先注册，所以选中 `profile`。
+`test()`、`exec()` 和 `explain()` 接受绝对 URL 字符串、带基准 URL 的相对字符串，也接受 `{pathname: '/users/42'}` 这样的组件字典。字典的基准 URL 放在其 `baseURL` 字段中。省略输入时使用空字典。序列构造器、`test()` 和 `exec()` 对应 [URLPatternList 提案](https://github.com/whatwg/urlpattern/pull/166)。
 
-```js
-import {URLPatternList} from '@openelement/url-pattern-list';
+## 匹配方式
 
-const routes = new URLPatternList();
-routes.addPattern(new URLPattern({pathname: '/users/:id'}), 'profile');
-routes.addPattern(new URLPattern({pathname: '/users/new'}), 'create');
-const report = routes.explain('/users/new', 'https://example.org');
+固定路径用 `Map` 查找。对于 HTTP(S) URL 字符串，紧凑前缀树会筛选形如 `/users/:id/posts` 的参数路由。通配符和自定义正则可能需要逐条检查。最终由原始规则匹配完整 URL，因此主机名或查询参数也会影响哪条规则胜出。
 
-console.log(report.matches.map((m) => m.value)); // ['profile', 'create']
-console.log(report.winner?.index, report.reason); // 0, 'first-registered-match'
-```
+在仓库里运行 `npm ci` 后，可用 `npm test` 运行测试，用 `npm run benchmark` 测量性能。
 
-每条命中记录含从 0 开始的注册序号、原始 pattern 对象和业务值。没有命中时，`matches` 是空数组，`winner` 为 `null`，`reason` 为 `'no-match'`。诊断会继续执行胜者之后的候选规则，自定义 pattern 抛出的异常也会传给调用方。
+## 许可证
 
-要知道一次查询最多会检查几条规则，可以调用 `candidateCount(url, baseURL)`。固定路径用 Map 按完整 pathname 查表。0.6.3 对 HTTP(S) URL 还会用紧凑前缀树筛选形如 `/users/:id/posts` 的参数路由。通配符、可选段和自定义正则继续参与匹配，字典输入会考虑全部规则。最终按注册顺序选中第一条完整命中。候选上限包含所有动态规则。
-
-上游 0.5.0 的 visualizer 能把旧前缀树打印成文本、输出结构化节点或统计树深。树节点类供旧匹配器和调试工具遍历固定片段、参数、通配符及正则分支。迁移涉及这些接口的代码时，请参考[上游差异](./DIVERGENCE.md)。来源和许可证见[来源记录](./PROVENANCE.md)和 [MIT 许可证](./LICENSE)。
+本项目由 openElement 维护，源自 Justin Fagnani 的 [url-pattern-list 0.5.0](https://github.com/justinfagnani/url-pattern-list/tree/4911e649cc11860c7da90c9d0d9b05626c5cbb83)。[MIT 许可证](./LICENSE) · [更新日志](./CHANGELOG.md)
