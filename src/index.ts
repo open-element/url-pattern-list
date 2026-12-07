@@ -187,6 +187,84 @@ const literalPathnameKey = (pathname: string): string | undefined => {
 };
 
 /**
+ * A pathname literal the fast path may reconstruct directly: lowercase ASCII,
+ * no operators, escapes or percent spelling. Everything else keeps `exec()`.
+ */
+const fastLiteralPathname = (pathname: string): boolean =>
+  /^\/[a-z0-9/_-]*$/.test(pathname);
+
+const wildcardComponents = (pattern: ListPattern): boolean => {
+  const Native = (globalThis as {URLPattern?: unknown}).URLPattern;
+  if (
+    typeof Native !== 'function' ||
+    !(pattern instanceof (Native as Function))
+  ) {
+    return false;
+  }
+  const components = [
+    'protocol',
+    'username',
+    'password',
+    'hostname',
+    'port',
+    'search',
+    'hash',
+  ] as const;
+  return components.every(
+    (component) =>
+      (pattern as unknown as Record<string, unknown>)[component] === '*',
+  );
+};
+
+type FastBuilder<T, P extends ListPattern, R> = (
+  item: URLPatternListItem<T, P>,
+  url: URL,
+  input: URLPatternInput,
+  baseURL: string | undefined,
+) => R;
+
+function fastComponent(value: string): ComponentResult {
+  return {input: value, groups: {0: value}};
+}
+
+function fastComponents(url: URL): Omit<URLPatternResult, 'inputs'> {
+  return {
+    protocol: fastComponent(url.protocol.slice(0, -1)),
+    username: fastComponent(url.username),
+    password: fastComponent(url.password),
+    hostname: fastComponent(url.hostname),
+    port: fastComponent(url.port),
+    pathname: {input: url.pathname, groups: {}},
+    search: fastComponent(url.search.slice(1)),
+    hash: fastComponent(url.hash.slice(1)),
+  };
+}
+
+function fastUrlResult<T, P extends ListPattern>(
+  item: URLPatternListItem<T, P>,
+  url: URL,
+  input: URLPatternInput,
+  baseURL: string | undefined,
+): URLPatternListResult<P> {
+  return {
+    inputs: baseURL === undefined ? [input] : [input, baseURL],
+    ...fastComponents(url),
+    pattern: item.pattern,
+  };
+}
+
+function fastRawResult(
+  url: URL,
+  input: URLPatternInput,
+  baseURL: string | undefined,
+): URLPatternResult {
+  return {
+    inputs: baseURL === undefined ? [input] : [input, baseURL],
+    ...fastComponents(url),
+  };
+}
+
+/**
  * A collection of URL patterns and associated values, with methods for adding
  * patterns and matching URLs against those patterns.
  *
@@ -197,6 +275,7 @@ const literalPathnameKey = (pathname: string): string | undefined => {
 export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
   readonly #fixed = new Map<string, Array<URLPatternListItem<T, P>>>();
   readonly #fixedInOrder: Array<URLPatternListItem<T, P>> = [];
+  readonly #fast = new Map<string, URLPatternListItem<T, P>>();
   readonly #conservative: Array<URLPatternListItem<T, P>> = [];
   #tree?: DynamicRadix<URLPatternListItem<T, P>>;
   #fallback?: Array<URLPatternListItem<T, P>>;
@@ -257,6 +336,11 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       return;
     }
     this.#fixedInOrder.push(item);
+    if (fastLiteralPathname(pathname) && wildcardComponents(pattern)) {
+      if (!this.#fast.has(pathname)) {
+        this.#fast.set(pathname, item);
+      }
+    }
     const bucket = this.#fixed.get(key);
     if (bucket === undefined) {
       this.#fixed.set(key, [item]);
@@ -273,7 +357,9 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     input: URLPatternInput = {},
     baseURL?: string,
   ): URLPatternListResult<P> | null {
-    return this.#query(input, baseURL, execResult);
+    return this.#query(input, baseURL, execResult, (item, url, query, base) =>
+      fastUrlResult(item, url, query, base),
+    );
   }
 
   /** Whether any registered pattern matches the supplied input. */
@@ -306,6 +392,7 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     input: URLPatternInput,
     baseURL: string | undefined,
     check: CheckCandidate<T, P, R>,
+    fast?: FastBuilder<T, P, R>,
   ): R | null {
     // Dictionary inputs follow the pattern constructor's component and baseURL
     // rules. Preserve those semantics by considering all fixed patterns.
@@ -317,7 +404,7 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
         // A pattern implementation may still accept this input.
       }
       if (url !== undefined) {
-        return this.#queryURL(url, input, baseURL, check);
+        return this.#queryURL(url, input, baseURL, check, fast);
       }
     } else {
       // Each candidate observes the same components, even for accessor inputs.
@@ -346,7 +433,16 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
    */
   match(url: string | URL, baseUrl?: string): URLPatternListMatch<T> | null {
     const normalized = new URL(String(url), baseUrl);
-    return this.#queryURL(normalized, normalized.href, baseUrl, matchResult);
+    return this.#queryURL(
+      normalized,
+      normalized.href,
+      baseUrl,
+      matchResult,
+      (item, url, query, base) => ({
+        result: fastRawResult(url, query, base),
+        value: item.value,
+      }),
+    );
   }
 
   #queryURL<R>(
@@ -354,6 +450,7 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     input: URLPatternInput,
     baseURL: string | undefined,
     check: CheckCandidate<T, P, R>,
+    fast?: FastBuilder<T, P, R>,
   ): R | null {
     const pathname = url.pathname.toLowerCase();
     const fixed = this.#fixed.get(pathname) ?? [];
@@ -361,6 +458,16 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       this.#tree && (url.protocol === 'https:' || url.protocol === 'http:')
         ? this.#tree.candidates(pathname, this.#fallback ?? [])
         : this.#conservative;
+    if (fast !== undefined) {
+      const item = this.#fast.get(url.pathname);
+      if (
+        item !== undefined &&
+        (fixed.length === 0 || item.sequence <= fixed[0].sequence) &&
+        (dynamic.length === 0 || item.sequence < dynamic[0].sequence)
+      ) {
+        return fast(item, url, input, baseURL);
+      }
+    }
     return this.#firstMatch(fixed, dynamic, input, baseURL, check);
   }
 
