@@ -1,6 +1,6 @@
 {
   "name": "@openelement/url-pattern-list",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Match URLs against ordered URLPattern objects and retrieve the first match, its captures and its associated value",
   "type": "module",
   "main": "index.js",

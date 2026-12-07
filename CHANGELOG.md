@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.6 (2026-12-07)
 
 - Add `matchPathname()`: match a pathname against a table whose patterns constrain only the pathname, without constructing or normalizing a URL. Literal and simple parameter segments match directly; every other pattern receives `{pathname}` as its `exec()` input. A table with host/search/hash constraints throws instead of ignoring them.
 - Fix simple parameter matching under `ignoreCase`: a fast comparison that misses now falls back to the pattern's `exec()` instead of reporting no match.
