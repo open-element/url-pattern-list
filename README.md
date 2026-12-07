@@ -57,6 +57,9 @@ console.log(result?.pattern === user, result?.pathname.groups.id); // true 42
 | `match(url, baseURL?)`          | `{result, value}` for the first match, or `null`. Accepts a URL string or a `URL` object. An invalid URL throws `TypeError`.                                                    |
 | `explain(input?, baseURL?)`     | `{matches, winner, reason}`. Each match contains its zero-based `index`, `pattern` and `value`. On a miss, `matches` is empty, `winner` is `null` and `reason` is `'no-match'`. |
 | `candidateCount(url, baseURL?)` | An upper bound on the number of rules `match()` may check. Includes all dynamic rules.                                                                                          |
+| `matchPathname(pathname)`       | `{pattern, value, params}` for the first match in a table whose patterns constrain only the pathname, or `null`. No URL is constructed. Throws `TypeError` otherwise.           |
+
+`matchPathname()` is the pathname-only form of `match()`: every registered pattern must leave `protocol`, `username`, `password`, `hostname`, `port`, `search` and `hash` as wildcards, so the pathname alone decides the winner. It returns the winning `pattern`, its `value` and the raw `params` groups, and it throws instead of ignoring a host or query constraint.
 
 `test()`, `exec()` and `explain()` accept absolute strings, relative strings with a base URL, or component dictionaries such as `{pathname: '/users/42'}`. For a dictionary, put `baseURL` in the dictionary. Omitting the input uses `{}`. The sequence constructor, `test()` and `exec()` follow the [URLPatternList proposal](https://github.com/whatwg/urlpattern/pull/166).
 

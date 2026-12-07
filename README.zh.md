@@ -57,6 +57,9 @@ console.log(result?.pattern === user, result?.pathname.groups.id); // true 42
 | `match(url, baseURL?)`          | 返回第一条命中的 `{result, value}`，无匹配时返回 `null`。接受 URL 字符串或 `URL` 对象，URL 无效时抛出 `TypeError`。                                                   |
 | `explain(input?, baseURL?)`     | 返回 `{matches, winner, reason}`。每条命中含从零开始的注册序号 `index`、`pattern` 和 `value`。无匹配时 `matches` 为空，`winner` 为 `null`，`reason` 为 `'no-match'`。 |
 | `candidateCount(url, baseURL?)` | 返回 `match()` 可能检查的规则数量上限，其中包含全部动态规则。                                                                                                         |
+| `matchPathname(pathname)`       | 在只约束 pathname 的规则表中返回第一条命中的 `{pattern, value, params}`，无匹配时返回 `null`。不会构造 URL；其他情况抛出 `TypeError`。                                |
+
+`matchPathname()` 是 `match()` 的纯 pathname 形式：表中每条规则都必须把 `protocol`、`username`、`password`、`hostname`、`port`、`search`、`hash` 保持为通配符，由 pathname 单独决定胜负。它返回命中的 `pattern`、`value` 和原始 `params`，表里存在主机名或查询约束时抛出异常，而不是忽略它们。
 
 `test()`、`exec()` 和 `explain()` 接受绝对 URL 字符串、带基准 URL 的相对字符串，也接受 `{pathname: '/users/42'}` 这样的组件字典。字典的基准 URL 放在其 `baseURL` 字段中。省略输入时使用空字典。序列构造器、`test()` 和 `exec()` 对应 [URLPatternList 提案](https://github.com/whatwg/urlpattern/pull/166)。
 
