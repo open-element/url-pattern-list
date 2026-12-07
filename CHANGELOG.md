@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reconstruct literal pathname matches directly instead of calling the pattern's `exec()`: a static lookup is ~6.7× faster on the 100-route micro-benchmark, with the same complete result and registration order. Patterns with non-pathname components, operators, escaped/percent spellings or a case mismatch still go through `exec()`.
+
 ## 0.6.4 (2026-12-03)
 
 - Add standalone English and Chinese guides for matching, captures and route priority.

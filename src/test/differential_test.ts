@@ -38,6 +38,23 @@ const constructors: ReadonlyArray<readonly [string, PatternConstructor]> = [
  * input throws TypeError), then the first complete exec match in registration
  * order wins.
  */
+/**
+ * Property order is not part of the URLPattern result contract and differs
+ * between native implementations (Node versions enumerate components
+ * alphabetically or in creation order). Compare canonicalized JSON, not raw
+ * key order.
+ */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).sort(([left], [right]) =>
+            left.localeCompare(right),
+          ),
+        )
+      : inner,
+  );
+
 const oracle = <T>(
   entries: ReadonlyArray<readonly [ListPattern, T]>,
   input: string | URL,
@@ -455,16 +472,16 @@ for (const [name, Pattern] of constructors) {
             // polyfill's groups objects differ in prototype from native
             // ones. The JSON form captures the observable result content.
             assert.strictEqual(
-              JSON.stringify(actual?.result ?? null),
-              JSON.stringify(expected?.result ?? null),
+              canonical(actual?.result ?? null),
+              canonical(expected?.result ?? null),
               `${name}: ${first.pathname}, ${second.pathname}, ${input}`,
             );
             assert.strictEqual(actual?.value, expected?.value);
             // URL-object input, no baseURL: same normalization, and exec is
             // called without a base, so compare against a base-less oracle.
             assert.strictEqual(
-              JSON.stringify(list.match(url)?.result ?? null),
-              JSON.stringify(oracle(entries, url)?.result ?? null),
+              canonical(list.match(url)?.result ?? null),
+              canonical(oracle(entries, url)?.result ?? null),
             );
           }
         }
@@ -519,7 +536,7 @@ for (const [name, Pattern] of constructors) {
           const expected = oracle(candidate, input);
           return (
             actual?.value !== expected?.value ||
-            JSON.stringify(actual?.result) !== JSON.stringify(expected?.result)
+            canonical(actual?.result) !== canonical(expected?.result)
           );
         };
         // Deletion shrinking keeps the original input/seed and reduces the
