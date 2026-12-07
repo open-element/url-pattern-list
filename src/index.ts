@@ -83,6 +83,16 @@ export interface URLPatternListItem<T, P extends ListPattern = ListPattern> {
  * Includes the result of `pattern.exec()` and the matching pattern's associated
  * metadata value.
  */
+export interface URLPatternListPathnameMatch<
+  T,
+  P extends ListPattern = ListPattern,
+> {
+  pattern: P;
+  value: T;
+  /** Raw pathname groups: named parameters and numeric groups, exactly as `exec()` reports them. */
+  params: Record<string, string>;
+}
+
 export interface URLPatternListMatch<T> {
   result: URLPatternResult;
   value: T;
@@ -193,6 +203,66 @@ const literalPathnameKey = (pathname: string): string | undefined => {
 const fastLiteralPathname = (pathname: string): boolean =>
   /^\/[a-z0-9/_-]*$/.test(pathname);
 
+type PathSegment = string | {readonly name: string};
+
+const simpleParamPath =
+  /^\/(?:[A-Za-z0-9_-]+|:[A-Za-z][A-Za-z0-9_]*)(?:\/(?:[A-Za-z0-9_-]+|:[A-Za-z][A-Za-z0-9_]*))*$/;
+
+/** Pathname segments that are only complete literals or mandatory `:name` params. */
+const paramSegments = (pathname: string): PathSegment[] | undefined => {
+  if (!pathname.includes(':') || !simpleParamPath.test(pathname)) {
+    return undefined;
+  }
+  return pathname
+    .slice(1)
+    .split('/')
+    .map((segment) =>
+      segment.startsWith(':') ? {name: segment.slice(1)} : segment,
+    );
+};
+
+const matchParamSegments = (
+  segments: readonly PathSegment[],
+  pathname: string,
+): Record<string, string> | null => {
+  const parts = pathname.slice(1).split('/');
+  if (parts.length !== segments.length) {
+    return null;
+  }
+  const params: Record<string, string> = {};
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    const part = parts[index];
+    if (typeof segment === 'string') {
+      if (part !== segment) {
+        return null;
+      }
+    } else if (part === '') {
+      return null;
+    } else {
+      params[segment.name] = part;
+    }
+  }
+  return params;
+};
+
+const PATHNAME_ONLY_COMPONENTS = [
+  'protocol',
+  'username',
+  'password',
+  'hostname',
+  'port',
+  'search',
+  'hash',
+] as const;
+
+/** Every component except pathname is the wildcard, so a pathname alone decides the match. */
+const pathnameOnly = (pattern: ListPattern): boolean =>
+  PATHNAME_ONLY_COMPONENTS.every(
+    (component) =>
+      (pattern as unknown as Record<string, unknown>)[component] === '*',
+  );
+
 const wildcardComponents = (pattern: ListPattern): boolean => {
   const Native = (globalThis as {URLPattern?: unknown}).URLPattern;
   if (
@@ -276,6 +346,11 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
   readonly #fixed = new Map<string, Array<URLPatternListItem<T, P>>>();
   readonly #fixedInOrder: Array<URLPatternListItem<T, P>> = [];
   readonly #fast = new Map<string, URLPatternListItem<T, P>>();
+  readonly #paramSegments = new Map<
+    URLPatternListItem<T, P>,
+    readonly PathSegment[]
+  >();
+  #pathnameOnly = true;
   readonly #conservative: Array<URLPatternListItem<T, P>> = [];
   #tree?: DynamicRadix<URLPatternListItem<T, P>>;
   #fallback?: Array<URLPatternListItem<T, P>>;
@@ -324,12 +399,21 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       value,
     };
     const pathname = pattern.pathname;
+    if (!pathnameOnly(pattern)) {
+      this.#pathnameOnly = false;
+    }
     const key = literalPathnameKey(pathname);
     if (key === undefined) {
       this.#conservative.push(item);
       const segments = parameterSegments(pathname);
       if (segments) {
         (this.#tree ??= new DynamicRadix()).add(segments, item);
+        if (pathname.toLowerCase() === pathname) {
+          const fast = paramSegments(pathname);
+          if (fast !== undefined) {
+            this.#paramSegments.set(item, fast);
+          }
+        }
       } else {
         (this.#fallback ??= []).push(item);
       }
@@ -339,6 +423,11 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     if (fastLiteralPathname(pathname) && wildcardComponents(pattern)) {
       if (!this.#fast.has(pathname)) {
         this.#fast.set(pathname, item);
+      }
+    } else if (pathname.toLowerCase() === pathname) {
+      const segments = paramSegments(pathname);
+      if (segments !== undefined) {
+        this.#paramSegments.set(item, segments);
       }
     }
     const bucket = this.#fixed.get(key);
@@ -443,6 +532,74 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
         value: item.value,
       }),
     );
+  }
+
+  /**
+   * Match a pathname against a table whose patterns carry no non-pathname
+   * components. No URL is constructed or normalized: literal and simple
+   * parameter patterns match directly, every other pattern receives
+   * `{pathname}` as its `exec()` input. Registration order is the same as
+   * {@link match}.
+   *
+   * The whole table must be pathname-only; a table with host/search/hash
+   * constraints throws instead of silently ignoring them.
+   */
+  matchPathname(pathname: string): URLPatternListPathnameMatch<T, P> | null {
+    if (
+      typeof pathname !== 'string' ||
+      !pathname.startsWith('/') ||
+      pathname.includes('?') ||
+      pathname.includes('#')
+    ) {
+      throw new TypeError('Expected a pathname string');
+    }
+    if (!this.#pathnameOnly) {
+      throw new TypeError(
+        'matchPathname requires every pattern to constrain only the pathname',
+      );
+    }
+    const key = pathname.toLowerCase();
+    const fixed = this.#fixed.get(key) ?? [];
+    const dynamic =
+      this.#tree !== undefined
+        ? this.#tree.candidates(key, this.#fallback ?? [])
+        : this.#conservative;
+    let fixedIndex = 0;
+    let dynamicIndex = 0;
+    while (fixedIndex < fixed.length || dynamicIndex < dynamic.length) {
+      let item: URLPatternListItem<T, P>;
+      if (fixedIndex >= fixed.length) {
+        item = dynamic[dynamicIndex++];
+      } else if (dynamicIndex >= dynamic.length) {
+        item = fixed[fixedIndex++];
+      } else if (fixed[fixedIndex].sequence < dynamic[dynamicIndex].sequence) {
+        item = fixed[fixedIndex++];
+      } else {
+        item = dynamic[dynamicIndex++];
+      }
+      const literal = this.#fast.get(pathname);
+      if (literal === item) {
+        return {pattern: item.pattern, value: item.value, params: {}};
+      }
+      const segments = this.#paramSegments.get(item);
+      if (segments !== undefined) {
+        const params = matchParamSegments(segments, pathname);
+        if (params !== null) {
+          return {pattern: item.pattern, value: item.value, params};
+        }
+        // A case-variant literal or ignoreCase pattern may still match; the
+        // pattern owns those semantics, so fall through to its exec().
+      }
+      const result = execPattern(item.pattern, {pathname});
+      if (result !== null) {
+        return {
+          pattern: item.pattern,
+          value: item.value,
+          params: result.pathname.groups as Record<string, string>,
+        };
+      }
+    }
+    return null;
   }
 
   #queryURL<R>(
