@@ -58,8 +58,11 @@ console.log(result?.pattern === user, result?.pathname.groups.id); // true 42
 | `explain(input?, baseURL?)`     | 返回 `{matches, winner, reason}`。每条命中含从零开始的注册序号 `index`、`pattern` 和 `value`。无匹配时 `matches` 为空，`winner` 为 `null`，`reason` 为 `'no-match'`。 |
 | `candidateCount(url, baseURL?)` | 返回 `match()` 可能检查的规则数量上限，其中包含全部动态规则。                                                                                                         |
 | `matchPathname(pathname)`       | 在只约束 pathname 的规则表中返回第一条命中的 `{pattern, value, params}`，无匹配时返回 `null`。不会构造 URL；其他情况抛出 `TypeError`。                                |
+| `matchExactLiteral(pathname)`   | 对已按顺序注册的精确字面量 pathname 以 O(1) 返回 `{pattern, value, params}`；需要有序 `matchPathname()` 裁决时返回 `null`。非纯 pathname 表抛出 `TypeError`。         |
 
 `matchPathname()` 是 `match()` 的纯 pathname 形式：表中每条规则都必须把 `protocol`、`username`、`password`、`hostname`、`port`、`search`、`hash` 保持为通配符，由 pathname 单独决定胜负。它返回命中的 `pattern`、`value` 和原始 `params`，表里存在主机名或查询约束时抛出异常，而不是忽略它们。
+
+`matchExactLiteral()` 是精确字面量路由表的常数时间形式：当所有精确字面量都注册在任何参数、通配或主机约束规则之前时，一次 `Map` 查找即可返回命中，无需合并候选列表或调用 `exec()`。若更早的非字面量规则可能按注册顺序获胜，或 pathname 不是精确字面量，则返回 `null`，由调用方回退到 `matchPathname()`——绝不返回错误的赢家。非纯 pathname 表与 `matchPathname()` 一样抛出异常。
 
 `test()`、`exec()` 和 `explain()` 接受绝对 URL 字符串、带基准 URL 的相对字符串，也接受 `{pathname: '/users/42'}` 这样的组件字典。字典的基准 URL 放在其 `baseURL` 字段中。省略输入时使用空字典。序列构造器、`test()` 和 `exec()` 对应 [URLPatternList 提案](https://github.com/whatwg/urlpattern/pull/166)。
 

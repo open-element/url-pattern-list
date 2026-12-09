@@ -203,6 +203,16 @@ const literalPathnameKey = (pathname: string): string | undefined => {
 const fastLiteralPathname = (pathname: string): boolean =>
   /^\/[a-z0-9/_-]*$/.test(pathname);
 
+/**
+ * A pathname literal the exact-literal index may answer directly: the router's
+ * explicit-literal alphabet (ASCII letters, digits, `/`, `.`, `_`, `~`, `%`,
+ * `-`), with no operators or escapes. Unlike `fastLiteralPathname`, the
+ * spelling keeps its case, so a case-sensitive pattern is looked up by the
+ * exact pathname it declares.
+ */
+const exactLiteralPathname = (pathname: string): boolean =>
+  /^\/[A-Za-z0-9/._~%-]*$/.test(pathname);
+
 type PathSegment = string | {readonly name: string};
 
 const simpleParamPath =
@@ -346,6 +356,8 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
   readonly #fixed = new Map<string, Array<URLPatternListItem<T, P>>>();
   readonly #fixedInOrder: Array<URLPatternListItem<T, P>> = [];
   readonly #fast = new Map<string, URLPatternListItem<T, P>>();
+  readonly #exactLiteral = new Map<string, URLPatternListItem<T, P>>();
+  #minNonExactSequence = Infinity;
   readonly #paramSegments = new Map<
     URLPatternListItem<T, P>,
     readonly PathSegment[]
@@ -401,6 +413,15 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
     const pathname = pattern.pathname;
     if (!pathnameOnly(pattern)) {
       this.#pathnameOnly = false;
+    }
+    const exactLiteral =
+      exactLiteralPathname(pathname) && wildcardComponents(pattern);
+    if (exactLiteral) {
+      if (!this.#exactLiteral.has(pathname)) {
+        this.#exactLiteral.set(pathname, item);
+      }
+    } else if (item.sequence < this.#minNonExactSequence) {
+      this.#minNonExactSequence = item.sequence;
     }
     const key = literalPathnameKey(pathname);
     if (key === undefined) {
@@ -657,6 +678,45 @@ export class URLPatternList<T = unknown, P extends ListPattern = ListPattern> {
       }
     }
     return null;
+  }
+
+  /**
+   * Match an exact literal pathname against a pathname-only table in O(1),
+   * returning the winning registration or `null` when the caller must fall back
+   * to {@link matchPathname}.
+   *
+   * The fast answer is only produced when the literal's registration precedes
+   * every pattern that is not itself an exact literal: a registered parameter,
+   * wildcard or host-constrained pattern may legally win by registration order,
+   * so the method returns `null` (never a wrong winner) in that case. A
+   * pathname that is not an exact literal, or one whose case differs from a
+   * case-sensitive pattern, also returns `null`.
+   *
+   * Like {@link matchPathname}, the whole table must constrain only the
+   * pathname; a table with host/search/hash constraints throws instead of
+   * silently ignoring them.
+   */
+  matchExactLiteral(
+    pathname: string,
+  ): URLPatternListPathnameMatch<T, P> | null {
+    if (
+      typeof pathname !== 'string' ||
+      !pathname.startsWith('/') ||
+      pathname.includes('?') ||
+      pathname.includes('#')
+    ) {
+      throw new TypeError('Expected a pathname string');
+    }
+    if (!this.#pathnameOnly) {
+      throw new TypeError(
+        'matchExactLiteral requires every pattern to constrain only the pathname',
+      );
+    }
+    const item = this.#exactLiteral.get(pathname);
+    if (item === undefined || item.sequence >= this.#minNonExactSequence) {
+      return null;
+    }
+    return {pattern: item.pattern, value: item.value, params: {}};
   }
 
   /**

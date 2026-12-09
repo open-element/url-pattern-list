@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.7 (2026-12-09)
+
+- Add `matchExactLiteral()`: answer an exact literal pathname in O(1) without merging candidate lists or calling `exec()`, returning `null` whenever an earlier non-literal registration could win by order (callers fall back to `matchPathname()`). This lets a router keep one literal classifier instead of duplicating the library's fast path; a non-pathname-only table throws like `matchPathname()`.
+
 ## 0.6.6 (2026-12-07)
 
 - Add `matchPathname()`: match a pathname against a table whose patterns constrain only the pathname, without constructing or normalizing a URL. Literal and simple parameter segments match directly; every other pattern receives `{pathname}` as its `exec()` input. A table with host/search/hash constraints throws instead of ignoring them.
